@@ -1,8 +1,84 @@
 import pytest
 
 from cosipy.background_estimation import ContinuumEstimationInterp
+from cosipy.background_estimation.self_supervision import sample_self_supervised_mask
 from cosipy import test_data
 import cosipy
+import numpy as np
+
+
+def test_self_supervised_holdout_hides_only_background_pixels():
+    observed = np.array([12, 1000, 7, 0, 900, 4], dtype=float)
+    source_keep = np.array([True, False, True, True, False, True])
+
+    training_keep, holdout = sample_self_supervised_mask(
+        source_keep, fraction=0.5, rng=np.random.default_rng(3)
+    )
+    training_input = observed * training_keep
+
+    assert holdout.size == 2
+    assert np.all(source_keep[holdout])
+    assert np.all(training_input[holdout] == 0)
+    assert not np.any(training_keep[~source_keep])
+    assert not np.any(np.isin(np.flatnonzero(~source_keep), holdout))
+
+
+def test_self_supervised_training_excludes_source_from_target(tmp_path, monkeypatch):
+    if not cosipy.with_ml:
+        pytest.skip(reason="Optional [ml] dependencies not installed")
+
+    import importlib
+    import torch
+    from cosipy.background_estimation.ml import ContinuumEstimationNN
+    nn_module = importlib.import_module(
+        "cosipy.background_estimation.ml.ContinuumEstimationNN"
+    )
+
+    class RecordingModel(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.scale = torch.nn.Parameter(torch.tensor(0.0))
+            self.inputs = []
+
+        def forward(self, x, edge_index):
+            self.inputs.append(x.detach().clone())
+            return self.scale * x
+
+    model = RecordingModel()
+    monkeypatch.setattr(nn_module, "GCN", lambda **kwargs: model)
+    monkeypatch.setattr(
+        ContinuumEstimationNN,
+        "build_healpix_graph",
+        lambda self, nside: torch.empty((2, 0), dtype=torch.long),
+    )
+    monkeypatch.setattr(
+        ContinuumEstimationNN,
+        "select_device",
+        lambda self: torch.device("cpu"),
+    )
+
+    def fixed_holdout(source_keep, fraction):
+        training_keep = np.asarray(source_keep, dtype=bool).copy()
+        training_keep[[0, 2]] = False
+        return training_keep, np.array([0, 2])
+
+    monkeypatch.setattr(nn_module, "sample_self_supervised_mask", fixed_holdout)
+
+    counts = np.array([10, 1000, 7, 0, 900, 4, 2, 1, 3, 5, 6, 8], dtype=float)
+    keep = np.ones(12, dtype=float)
+    keep[[1, 4]] = 0
+    estimator = ContinuumEstimationNN()
+    model_prefix = tmp_path / "model"
+    estimator.train_inpaint(
+        counts.reshape(1, 1, 12), keep.reshape(1, 1, 12), nside=1,
+        mode="self", epochs=1, nn_model_savename=str(model_prefix), verbose=False,
+    )
+
+    assert np.all(model.inputs[0].numpy()[[0, 1, 2, 4]] == 0)
+    assert model.inputs[-1].numpy()[0] == counts[0]
+    assert model.inputs[-1].numpy()[1] == 0
+    loss = np.load(f"{model_prefix}_training_loss.npy")[0, 0, 0]
+    assert loss == pytest.approx((10**2 + 7**2) / 2)
 
 
 def test_continuum_background_estimation_interp(tmp_path, monkeypatch):
