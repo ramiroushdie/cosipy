@@ -1,10 +1,10 @@
-"""Mask sampling shared by continuum background inpainting experiments."""
+"""Choose background pixels to hide during continuum training."""
 
 import numpy as np
 
 
 def sample_self_supervised_mask(source_keep, fraction, rng=None):
-    """Hide a random subset of pixels outside the permanent source mask.
+    """Hold out a random sample of the pixels outside the source mask.
 
     Parameters
     ----------
@@ -18,10 +18,9 @@ def sample_self_supervised_mask(source_keep, fraction, rng=None):
     Returns
     -------
     training_keep : ndarray of bool
-        Pixels still visible to the model after the random holdout.
+        Pixels the model can see during this training pass.
     holdout : ndarray of int
-        Indices used as self-supervised targets. Source-masked pixels are never
-        included in this array.
+        Indices the loss scores on this pass, drawn from outside the source mask.
     """
     if not 0 < fraction <= 1:
         raise ValueError("self_mask_fraction must be in (0, 1]")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fit and evaluate a graph-smoothed Poisson background on the DC3 Crab example."""
+"""Fit a Poisson background to visible Crab counts and test recovery under the mask."""
 
 import argparse
 import time
@@ -25,7 +25,7 @@ from run_harmonic_baseline import healpix_laplacian
 
 
 def fit_background(observed, keep, laplacian, strength):
-    """Estimate Poisson mean counts using the visible entries of one HEALPix plane."""
+    """Fit the mean counts of one HEALPix plane using the visible cells."""
     if observed.ndim != 1 or keep.shape != observed.shape:
         raise ValueError("Counts and visibility must describe the same one-dimensional plane.")
     if not np.isfinite(strength) or strength <= 0:
@@ -50,7 +50,7 @@ def fit_background(observed, keep, laplacian, strength):
         gradient[keep] += visible_rate - scaled_counts
         return likelihood + roughness, gradient
 
-    # The relative bounds keep the exponential finite and allow near-zero rates.
+    # Bound log rates so the exponential stays finite even for nearly empty cells.
     result = minimize(
         objective,
         np.zeros(observed.shape, dtype=float),
@@ -65,7 +65,7 @@ def fit_background(observed, keep, laplacian, strength):
 
 
 def connected_holdout(keep, neighbors, radius, rng):
-    """Grow a graph patch along visible cells, retaining at least one visible cell."""
+    """Hide a connected patch of visible cells and leave one or more visible."""
     holdout = np.zeros_like(keep)
     eligible = np.flatnonzero(keep)
     if eligible.size < 2:
@@ -90,13 +90,13 @@ def connected_holdout(keep, neighbors, radius, rng):
 
 
 def poisson_deviance(counts, means):
-    """Sum of twice the Poisson log-likelihood gap from a saturated model."""
+    """Return twice the Poisson log-likelihood gap from a fit with one mean per cell."""
     safe_means = np.maximum(means, np.finfo(float).tiny)
     return float(2 * np.sum(xlogy(counts, counts) - xlogy(counts, safe_means) - counts + means))
 
 
 def select_strength(observed, keep, laplacian, neighbors, strengths, radius, seed):
-    """Score all strengths against the same connected patches of observed counts."""
+    """Pick the smoothing strength using the same observed holdout patches."""
     rng = np.random.default_rng(seed)
     deviance = dict.fromkeys(strengths, 0.0)
     patch_sizes = []

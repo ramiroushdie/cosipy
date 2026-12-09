@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Crab power-law fits obtained with different DC3 background estimates."""
+"""Check how each DC3 background estimate changes the fitted Crab spectrum."""
 
 import argparse
 import csv
@@ -24,7 +24,7 @@ FIT_BOUNDS = ((-16.0, 6.0), (0.5, 5.0), (-6.0, 6.0))
 
 
 def power_law_quadrature(energy_edges):
-    """Prepare quadrature for integrating a power law over true-energy bins."""
+    """Set up the integral of the power law over the response's true-energy bins."""
     nodes, weights = leggauss(16)
     lower, upper = energy_edges[:-1], energy_edges[1:]
     half_width = 0.5 * (upper - lower)
@@ -34,14 +34,14 @@ def power_law_quadrature(energy_edges):
 
 
 def integrated_power_law(photon_index, quadrature):
-    """Return the unit-normalization integral and its photon-index derivative."""
+    """Integrate a unit-normalized power law and differentiate it with respect to the photon index."""
     log_energy, weights = quadrature
     integrand = weights * np.exp(-photon_index * log_energy)
     return integrand.sum(axis=1), (-integrand * log_energy).sum(axis=1)
 
 
 def fit_spectrum(observed, background, response, energy_edges):
-    """Fit a power law and a global background multiplier to selected count cells."""
+    """Fit the source power law and one background multiplier to the selected cells."""
     if observed.shape != background.shape or response.shape[1:] != observed.shape:
         raise ValueError("Observed counts, background and response have incompatible shapes.")
     for values in (observed, background, response):

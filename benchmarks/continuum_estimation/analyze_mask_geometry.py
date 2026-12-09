@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure how far the DC3 Crab source mask extends from visible HEALPix pixels."""
+"""Count how many HEALPix hops separate the masked Crab cells from visible data."""
 
 import argparse
 from collections import deque
@@ -13,7 +13,7 @@ from crab_benchmark import INPUT_DIR, containment_fraction, verified_input
 
 
 def distance_to_visible(keep, neighbors):
-    """Return shortest graph distances to a visible cell, with -1 for unreachable cells."""
+    """Find the nearest visible cell in graph hops. Use -1 if there is no path."""
     distance = np.full(keep.size, -1, dtype=int)
     queue = deque(np.flatnonzero(keep).tolist())
     distance[keep] = 0

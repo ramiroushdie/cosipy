@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the DC3 Crab interpolation example and score the masked background."""
+"""Fill the DC3 Crab mask with COSIPY interpolation and compare against the simulated background."""
 
 import argparse
 import time

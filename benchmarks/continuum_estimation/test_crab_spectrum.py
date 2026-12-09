@@ -1,4 +1,4 @@
-"""Verify that the spectral diagnostic recovers a known forward-folded model."""
+"""Check that fitting recovers a known spectrum after folding it through a response."""
 
 import numpy as np
 import pytest

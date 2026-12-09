@@ -1,4 +1,4 @@
-"""Check the Poisson fit and holdout with small HEALPix arrays."""
+"""Check the Poisson fit and connected holdouts on small HEALPix maps."""
 
 import healpy as hp
 import numpy as np

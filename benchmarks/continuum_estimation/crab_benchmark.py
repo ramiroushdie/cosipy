@@ -1,4 +1,4 @@
-"""Verified DC3 tutorial inputs and shared masked-background metrics."""
+"""Check the public Crab inputs and score the same masked cells in every run."""
 
 import csv
 import hashlib
@@ -34,7 +34,7 @@ INPUT_FILES = {
 
 
 def verified_input(input_dir, name, *, fetch=False):
-    """Return the path and provenance of one checksum-verified input."""
+    """Check one input file and return its path, checksum and size."""
     object_key, expected_checksum = INPUT_FILES[name]
     path = input_dir / Path(object_key).name
     if fetch:
@@ -72,7 +72,7 @@ def containment_fraction(value):
 
 
 def masked_scores(mask, estimate, truth):
-    """Compute count recovery on the selected cells."""
+    """Measure bias, MAE and RMSE in the cells selected by the mask."""
     if mask.shape != estimate.shape or mask.shape != truth.shape:
         raise ValueError("Mask, estimate and background truth must have matching shapes.")
     predicted_counts = np.asarray(estimate[mask], dtype=float)

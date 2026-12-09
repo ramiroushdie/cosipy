@@ -1,10 +1,10 @@
-# COSIPY continuum background benchmarks
+# Testing continuum background estimates on the DC3 Crab
 
-These scripts compare data-driven background estimators on the public DC3 Crab example. They verify the four tutorial file checksums and score recovery in the cells selected by the same point-source response mask. Background simulation truth is used for scoring.
+I started with the DC3 Crab tutorial because it includes a simulated background on its own. That gives me a way to check the counts under the source mask and see what happens to the fitted Crab spectrum when I change the background estimate.
 
-## Reproduce the benchmarks
+## Run the comparison
 
-Use Python 3.12 or newer with COSIPY and its dependencies installed. The neural runner also needs the COSIPY ML extras. The tools read the public tutorial files into `inputs/` and write outputs to `results/`.
+Use Python 3.12 or newer with COSIPY installed. The GCN runner needs the COSIPY ML extras. Run interpolation with `--fetch` to download and check the four public files in `inputs/`. The scripts write the estimates and scores to `results/`.
 
 ```bash
 cd benchmarks/continuum_estimation
@@ -23,11 +23,11 @@ python compare_crab_spectra.py \
 python -m pytest -q test_crab_benchmark.py test_poisson_baseline.py test_crab_spectrum.py
 ```
 
-For the corrected self-supervised GCN pilot, use this fork's implementation with `python run_nn_baseline.py --epochs 20 --seed 0`. The original GCN was run at upstream commit `742e316430d457219796eaed71f0f5e3fb16ceb5`, using the same settings and a separate output directory. CPU runs used PyTorch 2.7.0+cpu and PyTorch Geometric 2.7.0. One epoch is enough for a smoke test.
+To run the corrected self-supervised GCN, use this fork with `python run_nn_baseline.py --epochs 20 --seed 0`. For the original GCN, use upstream commit `742e316430d457219796eaed71f0f5e3fb16ceb5` with the same settings and a separate output directory. I ran both on CPU with PyTorch `2.7.0+cpu` and PyTorch Geometric `2.7.0`. One epoch is enough to check that the pipeline starts.
 
-## DC3 Crab results
+## What I found
 
-Containment was 0.6 and 75,410 cells were masked. Flux shifts compare the 300–1,000 keV flux fitted with each background against the fit with simulated background truth.
+I used 0.6 containment for every method, which masks 75,410 cells. The flux column compares each fitted 300–1,000 keV Crab flux against the fit with the simulated background.
 
 | Background | Masked count bias | MAE per masked cell | Fitted flux shift |
 | --- | ---: | ---: | ---: |
@@ -38,6 +38,8 @@ Containment was 0.6 and 75,410 cells were masked. Flux shifts compare the 300–
 | Original GCN, 20 epochs per plane | −29.42% | 539.35 | — |
 | Corrected GCN, 20 epochs per plane | −70.00% | 793.39 | — |
 
-The Poisson fits choose smoothing strength using the deviance on connected holdouts outside the permanent source mask. The spectral diagnostic uses a response-folded single power law and a free background multiplier on the masked cells. It measures sensitivity to the estimated background under that fit setup. The neural comparison uses one seed and a short training schedule.
+The harmonic fill had the smallest error per cell, but the Crab flux from the interpolation fit was closer to the reference. The Poisson fit picked its smoothing strength using connected holdouts outside the source mask. When I tried weaker smoothing, the fitted flux was still about 38% low.
 
-See the [COSIPY continuum tutorial](https://cositools-cosipy.readthedocs.io/en/latest/tutorials/background_estimation/continuum_estimation/BG_estimationNN_example.html) for the example inputs and the full spectral fitting workflow.
+For the spectrum comparison I folded a single power law through the precomputed response and fit it with a free background multiplier in the masked cells. The GCN results come from one seed and 20 epochs per plane. Fixing what the model sees and which cells enter the loss passed the regression test and increased the error on that run.
+
+See the [COSIPY continuum tutorial](https://cositools-cosipy.readthedocs.io/en/latest/tutorials/background_estimation/continuum_estimation/BG_estimationNN_example.html) for the input files and the full spectral fitting workflow.

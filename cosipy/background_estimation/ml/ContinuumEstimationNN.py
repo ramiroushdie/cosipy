@@ -335,7 +335,7 @@ class ContinuumEstimationNN(ContinuumEstimationInterp):
                                 logger.info(f"[E{e} Phi{p}] Epoch {epoch}/{epochs}: Loss {loss_total.item():.6f}")
 
                     if train_self:
-                        # Inference can use all observed cells outside the source mask.
+                        # Restore the holdouts so inference sees all counts outside the source mask.
                         with torch.no_grad():
                             prediction = model(inference_input, edge_index).reshape(-1)
                     predicted_counts = prediction.detach().cpu().numpy().reshape(npix)

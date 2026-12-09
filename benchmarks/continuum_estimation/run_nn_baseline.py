@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run COSIPY's self-supervised GCN on the DC3 Crab inputs and score masked truth.
+"""Run the DC3 Crab GCN and score what it fills under the source mask.
 
-Use an environment with COSIPY's ML extras. Set PYTHONPATH to a COSIPY checkout
-to test local source changes. No background truth is passed to the estimator.
+Use COSIPY's ML extras. To compare checkouts, select each one with PYTHONPATH
+and use a separate output directory. The simulated background is used for scoring.
 """
 
 import argparse

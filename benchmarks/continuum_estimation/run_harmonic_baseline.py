@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score sparse HEALPix harmonic inpainting on the verified DC3 Crab inputs."""
+"""Fill the DC3 Crab mask from its HEALPix boundary and score the estimate."""
 
 import argparse
 import time
@@ -23,7 +23,7 @@ from crab_benchmark import (
 
 
 def healpix_laplacian(nside, nest):
-    """Build the unweighted Laplacian for the HEALPix neighbors."""
+    """Build a graph Laplacian with equal weights for the HEALPix neighbors."""
     pixels = np.arange(hp.nside2npix(nside))
     neighbors = hp.get_all_neighbours(nside, pixels, nest=nest)
     present = neighbors >= 0
@@ -36,7 +36,7 @@ def healpix_laplacian(nside, nest):
 
 
 def fill_plane(observed, keep, laplacian):
-    """Solve for the hidden cells with the visible counts fixed at the boundary."""
+    """Fill the hidden cells while keeping their observed boundary fixed."""
     visible = np.flatnonzero(keep)
     hidden = np.flatnonzero(~keep)
     if not hidden.size:

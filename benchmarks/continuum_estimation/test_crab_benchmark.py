@@ -1,4 +1,4 @@
-"""Small test cases for the DC3 benchmark mechanics."""
+"""Check the Crab benchmark on known counts, masks and input files."""
 
 import numpy as np
 import pytest
