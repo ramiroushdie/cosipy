@@ -66,7 +66,7 @@ python compare_tutorial_fits.py \
 
 ## Fit the source and background together
 
-I’m carrying forward eight shared angular patterns because they gave the lowest held-out count deviance in this comparison. The all-cell power law moves by +2.25% in flux and +0.0026 in photon index. The fixed Band fit still moves by +5.90%. Every shift uses the simulated-background fit for that same response, shape and set of cells.
+I wanted to see how much of the Crab spectrum I could recover if I fit the source and background at the same time. I started with one angular pattern shared across the planes and then increased the number of patterns. With eight I got the lowest deviance on the counts I held out. When I fit the power law across all the cells, the flux shifted by +2.25% and the photon index shifted by +0.0026. With the Band shape fixed, I still got a +5.90% shift in flux. Every shift uses the simulated-background fit for that same response, shape and set of cells.
 
 | Estimate | Masked power law | All-cell power law | ΔΓ | Fixed Γ = 2.2 | Tutorial Band |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -112,6 +112,6 @@ python -m pytest -q test_joint_recovery.py test_residual_recovery.py
 
 I used an 80/20 binomial split of the observed counts with seed 731. Rank 8 had the lowest held-out total-count deviance among these four ranks. I used seeds 104–106 to draw Poisson counts with the DC3 background simulation as the mean and add independent Band injections. Each method sees the same draws. One unit of injected flux is 0.00923970 photons cm⁻² s⁻¹ from 300 to 1,000 keV. The separate power-law injections use Γ = 2.2 and seeds 204–206.
 
-At rank 8 the median recovered Band scale was 0 for the null, 0.2804 for 0.3 and 0.9804 for 1. The nominal one-sigma profile sets missed all six positive injections. The table's single-realization agreement leaves a faint-source bias to resolve. The profile check refits the background at the injected scale and compares twice the penalized objective change with 1. For fills, the reported errors condition on the estimated map. The files record the per-draw results, boundary behavior, times and changes in the background along the injected template.
+With rank 8 I got a median Band scale of 0 when I ran the background on its own, 0.2804 when I injected 0.3 and 0.9804 when I injected 1. What concerns me is that the injected flux fell outside the nominal one-sigma interval all six times I added a source. I want to understand why we lose a larger fraction of the flux as the source gets dimmer. The profile check refits the background at the injected scale and compares twice the penalized objective change with 1. For fills, the reported errors condition on the estimated map. The files record the per-draw results, boundary behavior, times and changes in the background along the injected template.
 
 The folding comparison also explains much of the harmonic result. In all cells, fixing Γ at 2.2 changes the harmonic flux shift from −1.79% to +65.91%. Using Band with the same precomputed response gives +68.72%. Switching to the full response then gives +68.43%. The free slope had shifted by +0.714.
