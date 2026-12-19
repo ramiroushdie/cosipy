@@ -63,3 +63,55 @@ python compare_tutorial_fits.py \
   --background harmonic results/dc3_harmonic_0p6/harmonic_estimated_bg.h5 \
   --background poisson_0.03 results/dc3_poisson_0p6/poisson_estimated_bg.h5
 ```
+
+## Fit the source and background together
+
+I’m carrying forward eight shared angular patterns because they gave the lowest held-out count deviance in this comparison. The all-cell power law moves by +2.25% in flux and +0.0026 in photon index. The fixed Band fit still moves by +5.90%. Every shift uses the simulated-background fit for that same response, shape and set of cells.
+
+| Estimate | Masked power law | All-cell power law | ΔΓ | Fixed Γ = 2.2 | Tutorial Band |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Interpolation | +7.95% | +18.63% | +0.031 | +21.04% | +20.81% |
+| Residual GCN, median of 3 seeds | +7.33% | +12.99% | +0.045 | +16.33% | +16.22% |
+| Joint, 1 pattern | — | +24.89% | +0.438 | +58.46% | +64.04% |
+| Joint, 4 patterns | — | +0.48% | +0.124 | +5.84% | +10.16% |
+| Joint, 6 patterns | — | −2.31% | +0.074 | +0.93% | +5.12% |
+| Joint, 8 patterns | — | +2.25% | +0.003 | +2.44% | +5.90% |
+
+The residual GCN shares two graph convolutions across the 300 planes. I rotate the real mask by quarter turns, remove the overlap from the targets, then recompute interpolation and normalization with both masks in place. I train on two rotations and reserve every fifth plane for a third rotation. A zero output gives interpolation exactly. The correction stays within 25% of the fill and leaves visible cells and zero baselines unchanged.
+
+The joint Poisson fit uses every cell, including observed zeros. Each measured-energy and scatter-angle plane has its own level and coefficients for the shared directional patterns. I initialize those factors using an SVD of the centered counts divided by the estimated Poisson noise. The background is positive, with a quadratic penalty on both factors at strength 1. I fit the folded source and all the background parameters together. Changing rank changes how much structure the background can fit. The simulated background enters only the reference fits, scoring and injection generator.
+
+### Rerun
+
+Use the same input directory as above and the three tutorial files from the Band comparison. Install the ML extras for the residual GCN. The preparation step saves the folded Band counts and power-law response once. Leave the output directory on the compute host.
+
+```bash
+out=results/recovery
+python prepare_recovery.py --output-dir "$out" \
+  --detector-response /path/to/tutorial-response.h5 \
+  --orientation /path/to/tutorial-orientation.fits \
+  --spectral-model /path/to/crab_DC2_astromodel.yaml
+python compare_recovery.py "$out"
+python plot_recovery.py "$out"
+for rank in 1 4 6 8
+do
+  python check_injections.py "$out" --rank "$rank"
+  python check_slope.py "$out" --rank "$rank"
+done
+python check_injections.py "$out" --rank 8 --matched
+for seed in 104 105 106
+do
+  python check_fill_leakage.py "$out" --seed "$seed"
+done
+python compare_folding.py "$out" --spectral-model /path/to/crab_DC2_astromodel.yaml \
+  --background interpolation results/dc3_interp_0p6/interp_estimated_bg.h5 \
+  --background harmonic results/dc3_harmonic_0p6/harmonic_estimated_bg.h5 \
+  --background poisson results/dc3_poisson_0p6/poisson_estimated_bg.h5
+python -m pytest -q test_joint_recovery.py test_residual_recovery.py
+```
+
+I used an 80/20 binomial split of the observed counts with seed 731. Rank 8 had the lowest held-out total-count deviance among these four ranks. I used seeds 104–106 to draw Poisson counts with the DC3 background simulation as the mean and add independent Band injections. Each method sees the same draws. One unit of injected flux is 0.00923970 photons cm⁻² s⁻¹ from 300 to 1,000 keV. The separate power-law injections use Γ = 2.2 and seeds 204–206.
+
+At rank 8 the median recovered Band scale was 0 for the null, 0.2804 for 0.3 and 0.9804 for 1. The nominal one-sigma profile sets missed all six positive injections. The table's single-realization agreement leaves a faint-source bias to resolve. The profile check refits the background at the injected scale and compares twice the penalized objective change with 1. For fills, the reported errors condition on the estimated map. The files record the per-draw results, boundary behavior, times and changes in the background along the injected template.
+
+The folding comparison also explains much of the harmonic result. In all cells, fixing Γ at 2.2 changes the harmonic flux shift from −1.79% to +65.91%. Using Band with the same precomputed response gives +68.72%. Switching to the full response then gives +68.43%. The free slope had shifted by +0.714.

@@ -51,6 +51,30 @@ def fit_template_amplitudes(observed, source, background):
     return result.x, -scale * result.fun
 
 
+def fold_band(observed, detector_path, orientation, spectral_model):
+    """Fold the fixed tutorial Band spectrum once for all background methods."""
+    data = EmCDSBinnedData(observed)
+    history = SpacecraftHistory.open(orientation)
+    detector_response = FullDetectorResponse.open(detector_path)
+    instrument_response = BinnedInstrumentResponse(detector_response, data)
+    source_response = BinnedThreeMLPointSourceResponse(
+        data=data, instrument_response=instrument_response, sc_history=history,
+        energy_axis=detector_response.axes["Ei"],
+        polarization_axis=detector_response.axes["Pol"] if "Pol" in detector_response.axes.labels else None,
+        nside=2 * data.axes["PsiChi"].nside,
+    )
+    response = BinnedThreeMLModelFolding(data=data, point_source_response=source_response)
+    model = astromodels.load_model(str(spectral_model))
+    shape = model["source"].spectrum.main.shape
+    if {parameter.name for parameter in model.free_parameters.values()} != {"K"}:
+        raise ValueError("Expected the tutorial model with only the Band normalization free.")
+    response.set_model(model)
+    source = np.asarray(response.expectation().to_dense(copy=False).contents)
+    initial_flux, _ = quad(lambda energy: float(shape(energy)), *FLUX_BAND_KEV)
+
+    return source, initial_flux, history, shape
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, default=INPUT_DIR)
@@ -64,25 +88,10 @@ def main():
     paths, _ = verified_inputs(args.input_dir)
     estimator = ContinuumEstimationInterp()
     observed, _ = estimator.load_projected_data(paths["combined"])
-    data = EmCDSBinnedData(observed)
-    history = SpacecraftHistory.open(args.orientation)
-    detector_response = FullDetectorResponse.open(args.detector_response)
-    instrument_response = BinnedInstrumentResponse(detector_response, data)
-    source_response = BinnedThreeMLPointSourceResponse(
-        data=data, instrument_response=instrument_response, sc_history=history,
-        energy_axis=detector_response.axes["Ei"],
-        polarization_axis=detector_response.axes["Pol"] if "Pol" in detector_response.axes.labels else None,
-        nside=2 * data.axes["PsiChi"].nside,
+    source, initial_flux, history, shape = fold_band(
+        observed, args.detector_response, args.orientation, args.spectral_model
     )
-    response = BinnedThreeMLModelFolding(data=data, point_source_response=source_response)
-    model = astromodels.load_model(str(args.spectral_model))
-    shape = model["source"].spectrum.main.shape
-    if {parameter.name for parameter in model.free_parameters.values()} != {"K"}:
-        raise ValueError("Expected the tutorial model with only the Band normalization free.")
-    response.set_model(model)
-    source = np.asarray(response.expectation().to_dense(copy=False).contents)
     observed = np.asarray(observed.to_dense(copy=False).contents)
-    initial_flux, _ = quad(lambda energy: float(shape(energy)), *FLUX_BAND_KEV)
 
     rows = []
     for name, filename in [("simulated_background_truth", paths["background"]), *args.background]:
