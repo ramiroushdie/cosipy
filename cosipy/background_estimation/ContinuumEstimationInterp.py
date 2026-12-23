@@ -120,14 +120,18 @@ class ContinuumEstimationInterp:
         Returns
         -------
         mask : array
-            Boolean array defining mask.
+            Floating mask with zero for source pixels and one for background.
+            Planes with zero source response are kept in full.
         """
 
-        psr_norm = psr_map / np.sum(psr_map, axis=-1, keepdims=True)
+        # Each plane normalizes independently. A zero response has no source to mask.
+        response = np.asarray(psr_map)
+        total = response.sum(axis=-1, keepdims=True)
+        psr_norm = response / np.where(total == 0, 1, total)
         sort_idx = np.argsort(psr_norm, axis=-1)[..., ::-1]
         sorted_vals = np.take_along_axis(psr_norm, sort_idx, axis=-1)
         cumsum_vals = np.cumsum(sorted_vals, axis=-1)
-        mask_sorted = (cumsum_vals < containment).astype(float)
+        mask_sorted = ((total != 0) & (cumsum_vals < containment)).astype(float)
         mask = np.empty_like(mask_sorted)
         np.put_along_axis(mask, sort_idx, mask_sorted, axis=-1)
         # Invert so brightest pixels = 0 (mask), background = 1 (keep)

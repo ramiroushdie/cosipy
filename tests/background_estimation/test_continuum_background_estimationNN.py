@@ -81,6 +81,14 @@ def test_self_supervised_training_excludes_source_from_target(tmp_path, monkeypa
     assert loss == pytest.approx((10**2 + 7**2) / 2)
 
 
+@pytest.mark.parametrize("dtype", [np.int32, np.float32, np.float64])
+def test_empty_response_keeps_every_pixel_without_changing_adjacent_planes(dtype):
+    response = np.array([[[0, 0, 0, 0], [2, 4, 1, 3]]], dtype=dtype)
+    with np.errstate(divide="raise", invalid="raise"):
+        keep = ContinuumEstimationInterp.mask_from_cumdist_vectorized(response, containment=.6)
+    np.testing.assert_array_equal(keep, [[[1, 1, 1, 1], [1, 0, 1, 1]]])
+
+
 def test_continuum_background_estimation_interp(tmp_path, monkeypatch):
 
     # Test simple inpainting method:
