@@ -30,3 +30,20 @@ def complete_patterns(counts, hidden, rank, iterations=30):
         filled = np.where(visible, observed, projection)
     prediction = np.maximum(level + noise * filled, 0.)
     return np.where(visible, data, prediction).reshape(counts.shape)
+
+
+def energy_patterns(counts, hidden, rank):
+    """Learn the angular patterns across scatter angles within each measured energy."""
+    if counts.ndim != 3 or counts.shape != hidden.shape:
+        raise ValueError("Expected matched energy, scatter angle and direction axes.")
+    return np.stack([complete_patterns(plane, mask, rank) for plane, mask in zip(counts, hidden)])
+
+
+def replace_empty_fills(counts, hidden, estimate):
+    """Give masked zeros up to one count based on the visible plane mean."""
+    if counts.shape != hidden.shape or hidden.dtype != bool or estimate.shape != counts.shape:
+        raise ValueError("Expected one estimate and Boolean mask per cell.")
+    visible = ~hidden
+    observed = np.where(visible, counts, 0.).sum(axis=-1, keepdims=True)
+    mean = observed / np.maximum(visible.sum(axis=-1, keepdims=True), 1)
+    return np.where(hidden & (estimate == 0), np.minimum(mean, 1.), estimate)

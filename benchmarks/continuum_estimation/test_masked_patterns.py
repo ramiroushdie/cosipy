@@ -22,3 +22,28 @@ def test_plane_levels_and_empty_data():
     hidden[:, 2:5] = True
     result = complete_patterns(counts, hidden, 1)
     np.testing.assert_allclose(result, counts)
+
+
+def test_each_energy_uses_only_its_visible_cells():
+    from masked_patterns import energy_patterns
+
+    rng = np.random.default_rng(18)
+    data = rng.poisson(40., (2, 8, 48)).astype(float)
+    mask = rng.random(data.shape) < 0.25
+    predicted = energy_patterns(data, mask, 2)
+    data[mask] = np.nan
+    data[1] *= 10
+    other = energy_patterns(data, mask, 2)
+    np.testing.assert_array_equal(other[0], predicted[0])
+    np.testing.assert_array_equal(predicted[0, ~mask[0]], data[0, ~mask[0]])
+
+
+def test_replacement_leaves_visible_and_positive_fills_alone():
+    from masked_patterns import replace_empty_fills
+
+    counts = np.array([[0., 1., np.nan, np.nan], [0., 5., np.nan, np.nan], [0.] * 4])
+    hidden = np.array([[False, False, True, True]] * 3)
+    estimate = np.array([[0., 1., 0., 5.], [0., 5., 0., 2.], [0.] * 4])
+    expected = estimate.copy()
+    expected[:, 2] = [0.5, 1., 0.]
+    np.testing.assert_array_equal(replace_empty_fills(counts, hidden, estimate), expected)
