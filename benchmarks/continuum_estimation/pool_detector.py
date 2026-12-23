@@ -5,6 +5,24 @@ import numpy as np
 from mode_filter import sky_basis
 
 
+VARIANTS = ("pooled", "wider", "graph", "both")
+
+
+def build_margins(training, response, info, scale, variant):
+    """Fit a map with training data and metadata only."""
+    if variant not in VARIANTS:
+        raise ValueError("Unknown margin model.")
+    walks = (None, None)
+    if variant in ("graph", "both"):
+        from graph_pool import graph_walks
+
+        if "keys" not in info or "nside" not in info:
+            raise ValueError("Graph pooling needs pointing keys and NSIDE.")
+        walks = graph_walks(info["keys"], info["seconds"], training.shape[-1], int(info["nside"]))
+    return pooled_margins(training, response, info["seconds"], scale,
+                          walks=walks, extended=variant in ("wider", "both"))
+
+
 def _normalize(values):
     return values / values.sum(axis=-1, keepdims=True)
 
@@ -57,7 +75,7 @@ def fit_mixture(hist, predictions, iterations=24):
     return weights
 
 
-def pooled_distribution(histogram, prior, iterations=24):
+def pooled_distribution(histogram, prior, iterations=24, *, walk=None, extended=False):
     """Mix local and neighboring shapes by a leave-one-count-out log score.
 
     Each Em, Phi plane gets its own weights. On fractional source-subtracted
@@ -76,16 +94,24 @@ def pooled_distribution(histogram, prior, iterations=24):
     # Exclude the entire target plane when building broader alternatives.
     neighbors = [nearby(hist, 0), nearby(hist, 1), hist.sum(axis=0, keepdims=True)-hist,
                  hist.sum(axis=(0, 1), keepdims=True)-hist]
+    if extended:
+        neighbors.extend([hist.sum(axis=1, keepdims=True)-hist, nearby(nearby(hist, 0), 1)])
     alternatives = [_normalize(np.maximum(0., h)+prior) for h in neighbors]
     alternatives.append(np.broadcast_to(prior, hist.shape))
     deleted = (np.maximum(hist-1., 0.) + prior) / (np.maximum(mass-np.minimum(hist, 1.), 0.) + 1.)
-    predictions = np.stack([deleted, *alternatives], axis=-2)
+    local = [(deleted, self_shape)]
+    if walk is not None:
+        from graph_pool import walk_predictions
+
+        local.extend(walk_predictions(hist, prior, walk))
+    predictions = np.stack([*(pair[0] for pair in local), *alternatives], axis=-2)
     weights = fit_mixture(hist, predictions, iterations)
-    predictions[:, :, 0] = self_shape
+    for index, (_, complete) in enumerate(local):
+        predictions[:, :, index] = complete
     return _normalize((weights * predictions).sum(axis=2)), weights[..., 0]
 
 
-def pooled_margins(counts, template, seconds, scale):
+def pooled_margins(counts, template, seconds, scale, *, walks=(None, None), extended=False):
     """Estimate time and direction distributions without an external background."""
     seconds = np.asarray(seconds, dtype=float)
     if (counts.ndim != 4 or template.shape != counts.shape or seconds.shape != (len(counts),)
@@ -105,8 +131,9 @@ def pooled_margins(counts, template, seconds, scale):
         cols[e] = np.maximum(0., residual.sum(axis=0))
         totals[e] = np.maximum(0., residual.sum(axis=(0, 2)))
         combined += residual.sum(axis=1)
-    pointing, row_weights = pooled_distribution(rows, seconds)
-    direction, col_weights = pooled_distribution(cols, np.ones(cols.shape[-1]))
+    pointing, row_weights = pooled_distribution(rows, seconds, walk=walks[0], extended=extended)
+    direction, col_weights = pooled_distribution(
+        cols, np.ones(cols.shape[-1]), walk=walks[1], extended=extended)
     return dict(totals=totals, pointing=pointing, direction=direction, combined=combined,
                 row_weights=row_weights, col_weights=col_weights)
 

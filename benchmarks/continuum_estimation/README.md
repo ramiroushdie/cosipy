@@ -424,3 +424,32 @@ do
 done
 python plot_pointing.py results/pointing/review results/pointing/figures
 ```
+
+### Does a graph help the background map?
+
+I added an optional graph filter to the detector estimator. I fit the source first. I use the same source scale to compare all four maps.
+
+- [graph_pool.py](graph_pool.py) connects HEALPix neighbors. The pointing graph preserves live time and uses NESTED pixels. The detector graph preserves a uniform distribution and uses RING pixels. I keep the occulted group separate.
+- I mix the original distribution with 1, 2 and 4 graph steps. For each held-out count I subtract its contribution along all paths back to that pixel. The diagonal of each matrix power gives the amount to remove. For fractional margins I remove up to one count.
+- `--variant wider` adds two plane averages. One uses other scatter angles at the same energy. The second uses the four diagonally adjacent planes. `graph` adds the walks alone and `both` combines the changes. The default is `pooled`.
+- I ran three new 80/20 splits per scenario, seeds 2410–2412. I left the pilot seed 2401 out. Each comparison uses the same training counts, source fit and held-out events.
+
+| Change | Median decrease in held-out Poisson deviance | Better splits |
+| --- | ---: | ---: |
+| Wider averaging vs. pooled | 0.0193% | 24/24 |
+| Graph vs. pooled | 0.0189% | 24/24 |
+| Both vs. pooled | 0.0307% | 24/24 |
+| Both vs. wider averaging | 0.0120% | 24/24 |
+
+- I projected the map errors onto the same source weights after each fit. The absolute projection fell in six of eight scenarios. It grew for Cen A and NGC 4151. On the Crab it fell from 0.228% to 0.125% of nominal flux. Each map used the same fitted spectrum.
+- Median time to estimate the margins went from 5.31 s to 7.00 s on one CPU thread. These splits reuse the same simulated observation.
+- To use the graph with your own counts, include `keys` and `nside` from [detector_groups.py](detector_groups.py) in the metadata. Each row in `keys` gives the sector and pointing pixel. I use one sector here.
+
+```bash
+python estimate_detector.py counts.npy unit_source.npy groups.npz new_graph_map --first 3 --variant both
+for stage in splits diagnostics review
+do
+  bash run_graph.sh "$stage" "$cache" "$pointing_cache" results/graph
+done
+python plot_graph.py results/graph/review results/graph/figures
+```
