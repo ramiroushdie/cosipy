@@ -5,52 +5,14 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
-from scipy.integrate import trapezoid
 
 from calibrate_continuum import inputs
 from compare_tutorial_fits import fit_template_amplitudes
+from continuum_sources import library_fluxes
 from energy_fit import fit_bins
 from joint_recovery import fit_joint
 from joint_spectra import bin_fluxes
 from prepare_recovery import write_rows
-
-
-def integrate_table(path, edges):
-    """Integrate the piecewise linear spectrum exactly at all bin boundaries."""
-    tokens = [line.split() for line in path.read_text().splitlines() if line.strip()]
-    if ["IP", "LINLIN"] not in tokens:
-        raise ValueError("Expected a linearly interpolated spectrum.")
-    x, y = np.array([row[1:] for row in tokens if row[0] == "DP"], dtype=float).T
-    if (not np.all(np.diff(x) > 0) or not np.all(np.diff(edges) > 0)
-            or not np.isfinite(y).all() or (y < 0).any() or not y.any()
-            or edges[0] < x[0] or edges[-1] > x[-1]):
-        raise ValueError("Invalid spectrum or requested energy range.")
-    areas = []
-    for low, high in zip(edges[:-1], edges[1:]):
-        grid = np.r_[low, x[(x > low) & (x < high)], high]
-        areas.append(trapezoid(np.interp(grid, x, y), grid))
-    return np.array(areas)
-
-
-def library_fluxes(path, edges):
-    """Combine spectral shapes at the listed fluxes as a time-averaged control."""
-    fields = {}
-    for line in path.read_text().splitlines():
-        row = line.split()
-        if row and row[0].endswith((".Flux", ".Spectrum")):
-            fields[row[0]] = row[-1]
-    fluxes = np.zeros(len(edges)-1)
-    band = 0.
-    for key in fields:
-        if key.endswith(".Spectrum"):
-            table = path.parent / fields[key]
-            areas = integrate_table(table, edges)
-            scale = float(fields[key.removesuffix(".Spectrum")+".Flux"]) / areas.sum()
-            fluxes += areas * scale
-            band += integrate_table(table, [300., 1000.])[0] * scale
-    if not band > 0:
-        raise ValueError("No positive continuum spectrum found.")
-    return fluxes, band
 
 
 def main():

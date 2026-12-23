@@ -298,3 +298,20 @@ Median shifts over five fresh draws of the full DC4 background and Crab map, rel
 ```bash
 bash run_calibration.sh "$out" "$energy" results/stress "$events" "$library" results/calibration
 ```
+
+### What happens at another source position?
+
+- I added Centaurus A, Cygnus X-3, NGC 4151 and NGC 1068 to the DC4 Crab checks. Each field uses the same total background and its own simulated source events, coordinates and time-averaged spectrum.
+- I matched the Galactic and detector frames by event time, measured energy and scatter angle. I removed 124 events in inactive intervals. I kept 168,648,420 background events.
+- I caught a reference fit that returned 1.00 for an exact 1.30 injection. I now solve for the source fraction after profiling the total count. I check the parameter bounds separately. The largest change across 42 earlier Crab reference fits was 0.00019%.
+- I fit the whole sky with eight shared patterns, with and without the dipole. The 60% mask only enters the score. Each amplitude multiplies its own library flux. I keep the nominal input, expected fit with known background and fit on the realized counts separate.
+- The initial detector check compares the observed counts to the product of the pointing and detector margins after source subtraction. It lets me check for false flux without forcing the answer positive.
+
+Start from the [DC4 comparison](#rerun-the-dc4-comparison). Put the four additional source event lists and the total background in the same events folder. Keep the cache on scratch. Run from this directory.
+
+```bash
+bash run_transfer.sh "$out" results/calibration results/stress "$events" "$library" "$cache" results/transfer
+```
+
+- [run_transfer.sh](run_transfer.sh) writes one CSV per source, seed and sky fit. I use the original maps and seeds 2101–2105. At 3% Crab the original map is a scaled expectation. The seeded runs draw integer counts.
+- [prepare_local_response.py](prepare_local_response.py) checks each integrated exposure against the COSIPY dwell map with Earth occultation. [detector_groups.py](detector_groups.py) combines the same live intervals for the observed counts and response. I keep occulted intervals as background controls.

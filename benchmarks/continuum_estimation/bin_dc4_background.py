@@ -23,6 +23,39 @@ def bin_chunk(events, energy_edges, phi_edges):
     return np.bincount(cell, minlength=ne * na * 768).reshape(ne, na, 768)
 
 
+def event_layout(stream, units):
+    """Read the two DC4 FITS headers and check the unscaled columns we use."""
+    primary = fits.Header.fromfile(stream)
+    header = fits.Header.fromfile(stream)
+    columns = fits.ColDefs([
+        fits.Column(name=header[f"TTYPE{i}"], format=header[f"TFORM{i}"],
+                    unit=header.get(f"TUNIT{i}"), bscale=header.get(f"TSCAL{i}"),
+                    bzero=header.get(f"TZERO{i}"))
+        for i in range(1, header["TFIELDS"] + 1)
+    ])
+    dtype = columns.dtype.newbyteorder(">")
+    if primary["NAXIS"] or dtype.itemsize != header["NAXIS1"]:
+        raise ValueError("Unexpected FITS layout.")
+    for key, unit in units.items():
+        if (columns[key].unit != unit or columns[key].bscale not in (None, 1)
+                or columns[key].bzero not in (None, 0)):
+            raise ValueError(f"Unexpected units or scaling in {key}")
+    return header["NAXIS2"], dtype
+
+
+def event_chunks(stream, rows, dtype, chunk_size=500_000):
+    """Read whole FITS rows without unpacking the entire gzipped event list."""
+    for start in range(0, rows, chunk_size):
+        count = min(chunk_size, rows - start)
+        data = stream.read(count * dtype.itemsize)
+        if len(data) != count * dtype.itemsize:
+            raise ValueError(f"Truncated event list at row {start}.")
+        yield start, np.frombuffer(data, dtype=dtype, count=count)
+    # Reading the trailer verifies the gzip checksum.
+    while stream.read(1024 * 1024):
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("events", type=Path)
@@ -49,33 +82,17 @@ def main():
         np.save(args.output.with_name("smooth.npy"), smooth)
     totals = [np.zeros((len(em)-1, len(phi)-1, 768), dtype=np.int64) for em, phi in grids]
     with gzip.open(args.events, "rb") as stream:
-        primary = fits.Header.fromfile(stream)
-        header = fits.Header.fromfile(stream)
-        columns = fits.ColDefs([
-            fits.Column(name=header[f"TTYPE{i}"], format=header[f"TFORM{i}"],
-                        unit=header.get(f"TUNIT{i}"), bscale=header.get(f"TSCAL{i}"),
-                        bzero=header.get(f"TZERO{i}"))
-            for i in range(1, header["TFIELDS"] + 1)
-        ])
-        dtype = columns.dtype.newbyteorder(">")
-        if primary["NAXIS"] or dtype.itemsize != header["NAXIS1"]:
-            raise ValueError("Unexpected FITS layout.")
-        for key, unit in (("Energies", "keV"), ("Phi", "rad"), ("Chi galactic", "deg"),
-                          ("Psi galactic", "deg"), ("TimeTags", "s")):
-            if columns[key].unit != unit or columns[key].bscale or columns[key].bzero:
-                raise ValueError(f"Unexpected units or scaling in {key}")
-        rows = header["NAXIS2"]
+        units = {"Energies": "keV", "Phi": "rad", "Chi galactic": "deg",
+                 "Psi galactic": "deg", "TimeTags": "s"}
+        rows, dtype = event_layout(stream, units)
         times = np.zeros(93 * 5760, dtype=np.int64)
-        for start in range(0, rows, 500_000):
-            n = min(500_000, rows - start)
-            events = np.frombuffer(stream.read(n * dtype.itemsize), dtype=dtype, count=n)
+        for start, events in event_chunks(stream, rows, dtype):
             for total, grid in zip(totals, grids):
                 total += bin_chunk(events, *grid)
             interval = np.floor((events["TimeTags"] - 1835487300.) / 15).astype(int)
             times += np.bincount(interval, minlength=len(times))
             if start % 10_000_000 == 0:
                 print(start, rows, flush=True)
-        stream.read()  # verify the compressed stream checksum
     if not np.array_equal(totals[0].sum(0), totals[1].sum(0)) or times.sum() != rows:
         raise ValueError("Counts do not reconcile between grids.")
     print("Rows, accepted, outside grids", rows, totals[0].sum(), rows - totals[0].sum())

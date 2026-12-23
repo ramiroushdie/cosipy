@@ -8,7 +8,7 @@ import numpy as np
 
 from calibrate_continuum import LEVELS
 from check_injections import paired_counts
-from compare_source_shapes import library_fluxes
+from continuum_sources import library_fluxes
 from compare_tutorial_fits import fit_template_amplitudes
 from joint_recovery import fit_joint
 from prepare_recovery import write_rows

@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from calibration_inputs import remove_shared
-from compare_source_shapes import integrate_table, library_fluxes
+from continuum_sources import integrate_table, library_fluxes
 from joint_recovery import fit_joint
 from score_calibration import envelope_factor, limits
 
