@@ -36,8 +36,11 @@ def power_law(response, edges, flux=1.):
 
 
 def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalty=1.0,
-              log_start=False):
+              log_start=False, sky_degree=0, maxiter=600):
     """Fit all cells with one level per plane and rank shared log-rate patterns.
+
+    sky_degree adds smooth sky modes to each plane independently. The
+    shared patterns are orthogonal to those modes in log-rate space.
 
     Stack fixed shapes on a leading axis for simultaneous nonnegative
     amplitudes (e.g. different positions or true-energy bins). Each amplitude
@@ -71,12 +74,24 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
     if log_start:
         # A second, data-only start in the same coordinates as the log-rate model.
         initial_map = noise * np.log((data + 0.5) / (level + 0.5))
+    if not isinstance(sky_degree, (int, np.integer)) or sky_degree < 0:
+        raise ValueError("Sky degree must be a nonnegative integer.")
+    basis = None
+    if sky_degree:
+        from mode_filter import sky_basis
+
+        basis = sky_basis(pixels, sky_degree)
+        if rank + basis.shape[1] > pixels:
+            raise ValueError("Too many independent and shared sky modes.")
+        amplitudes = initial_map @ basis
+        initial_map -= amplitudes @ basis.T
     left, singular, right = np.linalg.svd(initial_map, full_matrices=False)
     weights = np.sqrt(np.maximum(singular[:rank], 1.))
     rows = data.shape[0]
-    split = rows + rows * rank
+    offsets = np.zeros(rows) if basis is None else amplitudes.ravel()
+    split = len(offsets) + rows * rank
     factors_end = split + rank * pixels
-    initial = np.concatenate([np.zeros(rows), (left[:, :rank] * weights**2).ravel(),
+    initial = np.concatenate([offsets, (left[:, :rank] * weights**2).ravel(),
                               (right[:rank] * weights[:, None]**2).ravel()])
     bounds = [(None, None)] * len(initial)
     signals = templates.reshape(len(templates), *data.shape)
@@ -96,9 +111,14 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
         bounds.append(tuple(x * scale_unit for x in FIT_BOUNDS[1]))
 
     def objective(parameters, report=False):
-        offset = parameters[:rows, None] / np.sqrt(pixels)
-        coefficients = parameters[rows:split].reshape(rows, rank) / weights
+        if basis is None:
+            offset = parameters[:rows, None] / np.sqrt(pixels)
+        else:
+            offset = parameters[:len(offsets)].reshape(rows, -1) @ basis.T
+        coefficients = parameters[len(offsets):split].reshape(rows, rank) / weights
         patterns = parameters[split:factors_end].reshape(rank, pixels) / weights[:, None]
+        if basis is not None:
+            patterns -= (patterns @ basis) @ basis.T
         log_change = (offset + coefficients @ patterns) / noise
         background = level * np.exp(log_change.clip(-30, 30))
         scale = fixed_scale
@@ -131,15 +151,20 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
             source_gradient.append(np.sum(residual * source) / scale_unit)
         if spectrum is not None:
             source_gradient.append(scale * np.sum(residual * derivative.reshape(data.shape)) / scale_unit)
+        pattern_gradient = coefficients.T @ gradient + penalty * patterns
+        offset_gradient = gradient.sum(axis=1) / np.sqrt(pixels)
+        if basis is not None:
+            pattern_gradient -= (pattern_gradient @ basis) @ basis.T
+            offset_gradient = (gradient @ basis).ravel()
         return gap + regularizer, np.concatenate([
-            gradient.sum(axis=1) / np.sqrt(pixels),
+            offset_gradient,
             ((gradient @ patterns.T + penalty * coefficients) / weights).ravel(),
-            ((coefficients.T @ gradient + penalty * patterns) / weights[:, None]).ravel(),
+            (pattern_gradient / weights[:, None]).ravel(),
             source_gradient,
         ])
 
     fit = minimize(objective, initial, method="L-BFGS-B", bounds=bounds, jac=True,
-                   options={"maxiter": 600, "ftol": 1e-9, "gtol": 1e-5})
+                   options={"maxiter": maxiter, "ftol": 1e-9, "gtol": 1e-5})
     if not fit.success:
         raise RuntimeError(f"Joint fit failed: {fit.message}")
     result = objective(fit.x, report=True)

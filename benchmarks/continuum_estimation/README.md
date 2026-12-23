@@ -267,3 +267,34 @@ bash run_stress.sh "$out" results/stress \
   "$dc4/gal_DC4_bkg_continuum_binned_smoothed_fwhm_10.0deg.hdf5" \
   "$dc4/continuum_response_sampled_from_nf_response_20EiEmbins_nside8.h5"
 ```
+
+### How well does this transfer to the DC4 Crab?
+
+- I used the [DC4 event lists](https://github.com/cositools/cosi-data-challenges/blob/60823ce2c94432194cb4f7b7f1638196deda3b3c/data-products/README.md). I subtracted the three shared DC3 components from 168,648,544 background events and got 62,826,063. Counts matched in both response grids and the 15 s bins.
+- I fit the 3,840,085 DC4 Crab events with the full background and the remaining DC4 components separately. Removing the shared files changes the background composition.
+- I integrated the [source-library tables](https://github.com/cositools/cosi-sim/tree/28d28eeb8a011231ab16007c0752e04bbcdc76d4/cosi_sim/Source_Library) at their listed fluxes. I used a time-averaged shape and the tutorial pointing. I left pulse phase and polarization out of this comparison.
+- I fit the source and eight shared angular patterns to all cells. On the original full DC4 background the 300–1,000 keV flux shift changed from +3.74% on the tutorial grid to +2.59% on the sampled NF grid. Freeing all 19 NF bins gave +3.05%. The response and binning change together.
+
+Median shifts over five fresh draws of the full DC4 background and Crab map, relative to the expected fit with known background shape. The grid changes the count cells so the two columns use separate draws.
+
+| DC4 Crab fraction | Tutorial grid | NF grid |
+| --- | ---: | ---: |
+| 3% | −100% | −60.36% |
+| 10% | −26.64% | −15.10% |
+| 30% | −3.86% | −2.36% |
+| 100% | +4.11% | +2.37% |
+
+- On those same 3% NF draws, adding a dipole moved the median shift from −60.36% to +11.55%. The median null rose from zero to 0.0021 in library amplitude units. I’d keep the dipole optional.
+- I added the dipole to the log background in each measured energy and scatter plane. I projected the shared patterns off those modes. I chose rank 8 and degree 1 on DC3. The default stays at degree 0.
+- With the tutorial Band shape, the dipole reduced the median 3% DC3 error from −61.37% to +4.76%. On the full DC4 background the same check gave +30.14%. The median background-only fit was 0.0053 tutorial units there.
+- For each DC3 draw I took the maximum of `abs(error) / (0.005 + 0.1 × target)` across all five levels. I used the tenth of ten ordered scores for a 90% target. It covered all five levels together on three of five full DC4 draws. I’d leave detection significance out.
+
+### Rerun the DC4 comparison
+
+- Use the frozen recovery, energy and stress folders above. Put the NF response and the four event files together in `events`. The [runner](run_calibration.sh) lists the exact filenames. Point `library` to `cosi_sim/Source_Library` at the revision linked above.
+- I used seeds 1101–1110 for the envelope, 1201–1205 for the Band comparison and 1301–1305 for the DC4 library shape. I kept simulated backgrounds out of the source fits. They enter the simulations, reference fits and scoring.
+- `summary.csv` and `coverage.csv` summarize the Band checks. `spectra.csv` compares the original maps. `response_summary.csv` gives the fresh DC4 draws. All flux columns use photons cm⁻² s⁻¹. A blank shift marks zero injected flux.
+
+```bash
+bash run_calibration.sh "$out" "$energy" results/stress "$events" "$library" results/calibration
+```
