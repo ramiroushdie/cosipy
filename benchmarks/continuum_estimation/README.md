@@ -382,3 +382,16 @@ do
   bash run_motion.sh "$stage" "$out" "$nf" "$library" "$cache" results/transfer
 done
 ```
+
+### Rebuild the review figures
+
+I use the CSVs to keep the plots independent of the event and response caches.
+
+```bash
+python plot_motion.py results/transfer/review results/transfer/figures
+```
+
+- `recovery` compares the paired source and background draws. The lines cover the middle 68% of the draws.
+- `spectrum_and_controls` shows the Crab bands and the same 36 positions with no point source.
+- `background_residuals` compares the count error with the part of that error that resembles the source.
+- `map_prediction` compares the two maps using the same held-out counts.
