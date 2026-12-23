@@ -115,3 +115,58 @@ I used an 80/20 binomial split of the observed counts with seed 731. Rank 8 had 
 With rank 8 I got a median Band scale of 0 when I ran the background on its own, 0.2804 when I injected 0.3 and 0.9804 when I injected 1. What concerns me is that the injected flux fell outside the nominal one-sigma interval all six times I added a source. I want to understand why we lose a larger fraction of the flux as the source gets dimmer. The profile check refits the background at the injected scale and compares twice the penalized objective change with 1. For fills, the reported errors condition on the estimated map. The files record the per-draw results, boundary behavior, times and changes in the background along the injected template.
 
 The folding comparison also explains much of the harmonic result. In all cells, fixing Γ at 2.2 changes the harmonic flux shift from −1.79% to +65.91%. Using Band with the same precomputed response gives +68.72%. Switching to the full response then gives +68.43%. The free slope had shifted by +0.714.
+
+### Does a spiking GCN recover more of the Crab spectrum?
+
+I changed two things separately. First I kept the interpolation on the same HEALPix latitude ring wherever I had a visible pixel. I used the original circular search for the 152 masked cells on completely hidden rings. Then I replaced the first ReLU in the residual GCN with a leaky integrate-and-fire unit. I kept the graph, weights at initialization, training patches and 20 updates the same. The maps have one time bin, so each unit gets eight steps of constant input. I used a [surrogate gradient](https://arxiv.org/abs/1901.09948) to train through the threshold.
+
+Here’s what I got at 60% containment. Each flux shift is relative to the fit with the simulated background in that column. The Band fit uses the saved full tutorial response and floats the source and background amplitudes. The GCN rows give the median across seeds 0, 1 and 2.
+
+| Fill and correction | Masked power law | All-cell power law | All-cell ΔΓ | All-cell Band |
+| --- | ---: | ---: | ---: | ---: |
+| DC3 interpolation | +7.95% | +18.63% | +0.031 | +20.81% |
+| DC3 + continuous GCN | +7.33% | +12.99% | +0.045 | +16.22% |
+| DC3 + spiking GCN | +6.94% | +13.56% | +0.043 | +16.63% |
+| Latitude ring | +6.22% | +17.12% | +0.026 | +18.90% |
+| Ring + continuous GCN | +5.77% | +13.69% | +0.035 | +16.11% |
+| Ring + spiking GCN | +4.84% | +13.33% | +0.034 | +15.82% |
+| Four shared angular patterns | −0.72% | −4.60% | +0.066 | −0.26% |
+
+What concerned me was how much Crab I got back when I left the source out. I drew three backgrounds with the DC3 simulation as the Poisson mean and used model seed 0. The ring GCNs gave me 0.376 Crab with continuous units and 0.377 with spikes. For the spiking GCN, keeping just the fill error inside the mask gave me 0.377. Keeping just the observed counts outside the mask gave me 0.00023. I used the simulated background in the complementary region for each of those diagnostic refits. The two fits each have their own background normalization.
+
+I also tried completing the mask with patterns shared across the 300 planes. I looked at the original Crab fits before picking rank 4 for the injections. It still gave me 0.176 Crab on the null. Ranks 2, 6 and 8 shifted the original Band flux by +31.17%, +22.59% and +56.74%. Rank 2 had the lowest deviance on two of three rotated patches. I wouldn't pick a rank from the bright Crab fit.
+
+Use the prepared directory from the previous section. The injection script uses latitude rings for interpolation and both GCNs, and rank 4 for the separate pattern fill.
+
+```bash
+run=results/spiking
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+for method in fill continuous spiking
+do
+  python compare_spiking.py "$out" "$run" --method "$method"
+  python compare_spiking.py "$out" "$run" --method "$method" --ring
+done
+for rank in 2 4 6 8
+do
+  python compare_spiking.py "$out" "$run" --method patterns --rank "$rank"
+done
+python validate_patterns.py "$out" "$run"
+for method in fill continuous spiking patterns
+do
+  for seed in 307 308 309
+  do
+    python check_spike_injections.py "$out" "$run" --method "$method" --seed "$seed"
+  done
+done
+```
+
+### What changes when I have event times?
+
+I used DC4 week one to predict the total counts from 300 to 1,000 keV in the next 15 seconds. I used the previous two minutes in three energy bands and discarded windows crossing livetime gaps or split boundaries. I trained on days 1–4, chose the epoch on day 5 and scored 9,288 windows on days 6–7. The mean Poisson deviance was 1.124 for an eight-bin average, 1.067 for Poisson regression, 1.041 for continuous units and 1.036 for spikes. The last two are medians over the same three seeds. This check measures how well I can predict the total rate. I still need injections to see whether timing helps separate a source from the background.
+
+```bash
+python bin_week.py --events /path/to/week-one-filtered-events.fits.gz \
+  --orientation /path/to/15s-spacecraft-history.fits --output "$run"
+python temporal_counts.py "$run"
+python -m pytest -q test_residual_recovery.py test_masked_patterns.py test_temporal_counts.py
+```

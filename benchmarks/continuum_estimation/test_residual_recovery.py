@@ -57,3 +57,43 @@ def test_real_source_never_enters_training_or_prediction():
     perturbed, _ = train_residual(changed, hidden, seed=7, epochs=2)
     np.testing.assert_array_equal(original, perturbed)
     np.testing.assert_array_equal(original[~hidden], counts[~hidden])
+
+
+def test_ring_edges_do_not_borrow_from_another_latitude():
+    counts = np.array([[99., 2., 4., 8., 50., 60., 70., 80., 1., 1., 1., 1.]])
+    mask = np.zeros_like(counts, dtype=bool)
+    mask[0, 0] = True
+    mask[0, 4:8] = True
+    base, _ = make_features(counts, mask, ring=True)
+    assert base[0, 0] == 5  # wrap to pixel 3 instead of pixel 11
+    np.testing.assert_array_equal(base[0, 4:8], [4.5] * 4)  # empty ring fallback
+    changed = counts.copy()
+    changed[mask] = np.nan
+    new_base, _ = make_features(changed, mask, ring=True)
+    assert torch.equal(base, new_base)
+
+
+def test_spike_rate_resets_and_has_a_training_gradient():
+    from residual_recovery import spike_rate
+
+    current = torch.tensor([0., 0.6, 1.1], requires_grad=True)
+    rates = spike_rate(current, steps=4)
+    torch.testing.assert_close(rates, torch.tensor([0., 0.5, 1.]))
+    assert torch.equal(spike_rate(current, steps=4), rates)
+    rates.sum().backward()
+    assert torch.isfinite(current.grad).all() and current.grad[1] > 0
+
+
+def test_spiking_training_is_blind_to_source():
+    from residual_recovery import train_residual
+
+    counts = np.arange(6 * 48, dtype=float).reshape(1, 6, 48)
+    mask = np.zeros_like(counts, dtype=bool)
+    mask[..., 8:13] = True
+    params = dict(seed=7, epochs=3, ring=True, spiking=True)
+    estimate, _ = train_residual(counts, mask, **params)
+    changed = counts.copy()
+    changed[mask] += 1e6
+    perturbed, _ = train_residual(changed, mask, **params)
+    np.testing.assert_array_equal(estimate, perturbed)
+    np.testing.assert_array_equal(estimate[~mask], counts[~mask])
