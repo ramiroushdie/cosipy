@@ -206,3 +206,24 @@ do
   python energy_trials.py "$out" "$energy" --seed "$seed"
 done
 ```
+
+### Which scatter angles drive the excess?
+
+- I picked 84–90° and the surrounding 78–102° range on background draw 307. The peak moved between 84–90° and 90–96° across six draws from the same DC3 map.
+- On fresh draws 407–409, 78–102° accounted for 44–46% of the spiking GCN’s signed 100–398 keV contribution. The first two measured bins accounted for 91–92% of that range.
+- I used four shared patterns inside the masked 78–102° cells and kept the spiking fill elsewhere. The median false Band signal fell from 0.371 to 0.258 Crab. Four patterns across the whole mask gave 0.176.
+- On the original Crab, combining the fills moved the Band shift from +15.82% to +2.98%. The masked power-law shift rose from +4.84% to +8.84%. I’d keep both controls.
+- Each score uses the full fit. For the separate `restored_*` checks I replaced only the selected masked cells with the simulated mean and refit both amplitudes.
+
+```bash
+angles=results/angles
+python scatter_angles.py "$out" "$energy" "$angles" --original-maps "$run"
+mkdir -p "$angles/fresh"
+cp "$energy/components.npz" "$angles/fresh/"
+for seed in 407 408 409
+do
+  python energy_trials.py "$out" "$angles/fresh" --seed "$seed"
+done
+python scatter_angles.py "$out" "$angles/fresh" "$angles" --seeds 407 408 409
+python plot_scatter_angles.py "$angles"
+```

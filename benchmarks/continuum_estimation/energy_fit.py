@@ -41,14 +41,16 @@ def fit_bins(counts, components, background, scale, norm):
                 counts=amplitudes[:-1] * design[:-1].sum(1))
 
 
-def band_contributions(counts, components, background, scale, norm):
-    """Split an interior Band fit by true energy using its Poisson score.
+def band_cell_weights(counts, source, background, scale, norm):
+    """Weight each response cell using the full fit and one floating background.
 
-    At the fitted mean, project each component off the floating background
-    in the inverse-mean metric. The scores sum to the fitted scale times the
-    common information. Individual contributions may be negative.
+    Multiply by any subset of the folded source to get its signed contribution.
+    Keep the projection and denominator fixed when splitting by angle or energy.
     """
-    source = components.sum(axis=0)
+    if scale <= 1e-8 or norm <= 0:
+        raise ValueError("The score split requires an interior fit.")
+    if not background.any():
+        raise ValueError("The background requires nonzero support.")
     mean = scale * source + norm * background
     weight = np.divide(1., mean, out=np.zeros_like(mean), where=mean > 0)
     bg_weight = weight * background
@@ -58,4 +60,10 @@ def band_contributions(counts, components, background, scale, norm):
         raise ValueError("The source and background must be distinguishable.")
     residual = counts - norm * background
     residual -= background * ((residual * bg_weight).sum() / (background * bg_weight).sum())
-    return components.reshape(len(components), -1) @ (residual * weight).ravel() / information
+    return residual * weight / information
+
+
+def band_contributions(counts, components, background, scale, norm):
+    """Sum signed contributions per true energy using the common Band fit."""
+    weights = band_cell_weights(counts, components.sum(axis=0), background, scale, norm)
+    return components.reshape(len(components), -1) @ weights.ravel()
