@@ -127,6 +127,25 @@ case "$stage" in
         done
         python check_occultation.py "$TRANSFER" "$cyg" "$control" "$test"
         ;;
+    balance)
+        balance=${BALANCE_RESULTS:-$out/balance}
+        for name in Crab CenA cygX3 NGC_4151 NGC_1068 4C71p07 3C454p3_low 3C454p3_high; do
+            work="$TRANSFER"
+            weights="$TRANSFER/frozen_weights"
+            if [[ "$name" == 4C71p07 || "$name" == 3C454p3_* ]]; then
+                work="$POINTING"
+                weights="$POINTING/ref_weights"
+                if [[ "$name" == 3C454p3_* ]]; then
+                    work="$POINTING/states"
+                fi
+            fi
+            python balance_maps.py "$balance/cases" --field "$work/groups8/$name" "$weights" "$GRAPH_RESULTS"
+        done
+        python balance_maps.py "$balance/cases" --mock "$cyg" "$train" "$joint"
+        for step in mock review; do
+            python check_balance.py "$step" "$cyg" "$ten" "$GRAPH_RESULTS" "$balance"
+        done
+        ;;
     allocation)
         mkdir -p "$allocation/splits" "$allocation/checks"
         for method in "${methods[@]}"; do

@@ -66,3 +66,10 @@ python plot_mock.py "$out/variable" "$out/variable/figures"
 - `variable/review/estimates.csv` keeps the exposure fraction, source count and fit type. `integrated` sums the scores over energy. `fixed` uses their measured-energy dependence. `free` lets the three Crab bands vary.
 - `variable/parts.csv` gives the signed contribution of each group of simulated events. `train_variable/unseen.csv` keeps the training and held-out estimates side by side. `variable/review/heldout.csv` scores predictions of total counts.
 - I report counting errors conditional on the fitted weights. Reusing one sky for several splits measures sensitivity to resampling. I still need separate observations to check coverage.
+
+## Do both margins need to match?
+
+- The original modulation preserves the fitted count at each pointing. It changes the distribution over detector directions slightly. I tried [iterative proportional fitting](balance_maps.py) to match both distributions in each energy and scatter-angle plane.
+- I reused the training scales and repeated the same splits. I checked the unmodified prediction against each saved deviance. The largest sum of absolute differences in a direction distribution fell from 0.00228 to less than 10⁻¹² in two updates.
+- The balanced map improved held-out prediction in 7 of 24 controlled comparisons and none of the three full mock fits. The median change in deviance was about 0.00003% in both groups. I kept the original model.
+- Run `bash run_mock.sh balance "$cache" "$out"` after the graph and mock comparisons. [The review](check_balance.py) checks all 27 pairs and 11 full-resolution projections. I use the original signed weights throughout.
