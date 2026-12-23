@@ -28,7 +28,7 @@ def levels(name):
     return (0., .03, 1.) if name == "Crab" else (0., 1.)
 
 
-def score_original(directory, output, degree, first, options, weights=None):
+def score_original(directory, output, degree, first, options, weights=None, window=False):
     """Measure signed amplitudes, noise, and projections on the original maps."""
     name = directory.name
     info, reference, events, template = load_grouped(directory)
@@ -40,7 +40,8 @@ def score_original(directory, output, degree, first, options, weights=None):
     for level in levels(name):
         data = reference if level == 0 else reference+events if level == 1 else reference+level*events
         start = perf_counter()
-        result = motion_score(data, template, seconds, degree=degree, start=first, return_weights=True)
+        result = motion_score(data, template, seconds, degree=degree, start=first, return_weights=True,
+                              window=window)
         timing = perf_counter()-start
         scale, w = result["scale"], result["weights"]
         label = f"{name}_{level:g}"
@@ -60,7 +61,8 @@ def score_original(directory, output, degree, first, options, weights=None):
         terms = result["terms"]
         np.savez(output / f"{label}.npz", terms=terms, energy=info["energy"], phi=info["phi"],
                  estimated=estimated, reference=reference.sum(axis=0), template=template.sum(axis=0))
-        rows.append(dict(name=name, degree="+".join(map(str, np.atleast_1d(degree))), first_bin=first, nside=int(info["nside"]),
+        label_degree = ("-" if window else "+").join(map(str, np.atleast_1d(degree)))
+        rows.append(dict(name=name, degree=label_degree, first_bin=first, nside=int(info["nside"]),
                          sectors=int(info["sectors"]), groups=len(seconds),
                          injected=level, scale=scale, noise=result["noise"],
                          flux=scale*float(info["flux"]), library_flux=float(info["flux"]),
@@ -79,13 +81,14 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--weights", type=Path, help="Save detector weights for response folding")
     parser.add_argument("--degree", type=int, nargs="+", default=[6, 8])
+    parser.add_argument("--window", action="store_true")
     parser.add_argument("--first", type=int, default=3)
     parser.add_argument("--map-degree", type=int, default=6)
     parser.add_argument("--strength", type=float, default=300.)
     parser.add_argument("--pseudocount", type=float, default=.5)
     args = parser.parse_args()
     options = dict(degree=args.map_degree, strength=args.strength, pseudocount=args.pseudocount)
-    score_original(args.directory, args.output, args.degree, args.first, options, args.weights)
+    score_original(args.directory, args.output, args.degree, args.first, options, args.weights, args.window)
 
 
 if __name__ == "__main__":

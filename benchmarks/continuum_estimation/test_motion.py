@@ -92,3 +92,19 @@ def test_blend_uses_covariance_from_the_same_data():
     assert both["terms"][:, :, 1].sum() == pytest.approx(1.)
     with pytest.raises(ValueError, match="degrees"):
         motion_score(observed, source, seconds, degree=(1, 1))
+
+
+def test_window_uses_only_intermediate_modes():
+    seconds, background, source = example()
+    observed = np.random.default_rng(154).poisson(background + .7*source)
+    fit = motion_score(observed, source, seconds, degree=(1, 3), start=1,
+                       window=True, return_weights=True)
+    weights = fit["weights"][:, 1:]
+    cols = observed[:, 1:].sum(axis=0)
+    low = sky_basis(48, 1)
+    projection = np.einsum("gepi,epi,ik->gepk", weights, cols, low)
+    np.testing.assert_allclose(projection, 0., atol=1.e-11)
+    assert np.sum(weights*source[:, 1:]) == pytest.approx(1.)
+    assert fit["scale"] == pytest.approx(np.sum(weights*observed[:, 1:]))
+    with pytest.raises(ValueError, match="increasing"):
+        motion_score(observed, source, seconds, degree=(3, 1), window=True)

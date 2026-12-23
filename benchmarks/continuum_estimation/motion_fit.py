@@ -38,12 +38,20 @@ def _templates(data, source, fractions, basis, sizes, scale, shrink, prior):
         yield (projected / noise) * supported
 
 
-def plane_scores(data, signal, fractions, basis, sizes, scale=0., shrink=.1, prior=1.):
+def plane_scores(data, signal, fractions, basis, sizes, scale=0., shrink=.1, prior=1., window=False):
     """Evaluate related projections and their covariance on one energy block."""
     if (not np.isfinite(data).all() or not np.isfinite(signal).all()
             or (data < 0).any() or (signal < 0).any()):
         raise ValueError("Counts and source templates must be finite and nonnegative.")
     weights = list(_templates(data, signal, fractions, basis, sizes, scale, shrink, prior))
+    if window:
+        if len(sizes) != 2 or sizes[0] >= sizes[1]:
+            raise ValueError("A harmonic window needs two increasing degrees.")
+        # Keep only the angular subspace gained between the two projections.
+        # Drop planes that cannot support the complete upper basis.
+        _, cols = _margins(data, signal, scale)
+        valid = (cols > 0).sum(axis=2, keepdims=True) > sizes[1]
+        weights = [(weights[0]-weights[1])*valid]
     n = len(weights)
     stats = np.empty((len(data), n, 2+n))
     for k, w in enumerate(weights):
@@ -72,11 +80,12 @@ def combine_scores(stats):
 
 
 def motion_score(counts, template, seconds, *, degree=(6, 8), scale=0., start=0,
-                 shrink=.1, prior=1., return_weights=False):
+                 shrink=.1, prior=1., return_weights=False, window=False):
     """Return a signed amplitude and a plug-in estimate of counting noise.
 
     Axes are pointing group, measured energy, Phi and local PsiChi. With a
     sequence of degrees the fit averages their unit-response estimates.
+    With window=True, retain modes above the first degree through the second.
     No simulated background or source events enter this function.
     """
     seconds = np.asarray(seconds, dtype=float)
@@ -94,12 +103,14 @@ def motion_score(counts, template, seconds, *, degree=(6, 8), scale=0., start=0,
     sizes = (degrees+1)**2
     fractions = seconds[None, :, None] / seconds.sum()
     basis = sky_basis(counts.shape[-1], int(degrees.max()))
-    stats = np.zeros((*counts.shape[1:3], len(sizes), 2+len(sizes)))
-    weights = [np.zeros_like(counts, dtype=float) for _ in sizes] if return_weights else []
+    n = 1 if window else len(sizes)
+    stats = np.zeros((*counts.shape[1:3], n, 2+n))
+    weights = [np.zeros_like(counts, dtype=float) for _ in range(n)] if return_weights else []
     for energy in range(start, counts.shape[1]):
         data, signal = (a[:, energy].transpose(1, 0, 2).astype(float, copy=False)
                         for a in (counts, template))
-        stats[energy], planes = plane_scores(data, signal, fractions, basis, sizes, scale, shrink, prior)
+        stats[energy], planes = plane_scores(data, signal, fractions, basis, sizes,
+                                             scale, shrink, prior, window)
         for storage, block in zip(weights, planes):
             storage[:, energy] = block.transpose(1, 0, 2)
         del planes

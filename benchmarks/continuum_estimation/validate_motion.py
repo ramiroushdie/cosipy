@@ -25,20 +25,31 @@ def thin(counts, fraction, seed):
     return training, counts-training
 
 
-def heldout_deviance(prediction, testing, response, scale, fraction, first):
+def heldout_deviance(prediction, testing, response, scale, fraction, first, seconds):
     """Predict held-out total counts at their exposure, including the fixed-shape source."""
-    total = observed = model = unsupported = 0.
+    total = observed = model = unsupported = empty = 0.
+    seconds = np.asarray(seconds, dtype=float)
+    prior = .5 * (seconds/seconds.sum())[:, None, None] / testing.shape[-1]
     for energy, base in enumerate(prediction):
         if energy < first:
             continue
-        rate = (base + max(0., scale) * response[:, energy]) * ((1.-fraction)/fraction)
+        # An empty training plane can still receive a held-out event. Use the
+        # same half-count for both predictors, distributed by live time.
+        absent = base.sum(axis=(0, 2), keepdims=True) == 0.
+        empty += int(absent.sum())
+        rate = base + max(0., scale) * response[:, energy]
+        if absent.any():
+            rate += prior * absent
+        rate *= (1.-fraction)/fraction
         data = testing[:, energy]
         unsupported += np.sum((rate == 0.) & (data > 0))
         model += rate.sum()
         observed += data.sum()
-        # Keep the score finite and count every unsupported cell separately.
-        total += 2. * np.sum(rate - data + xlogy(data, data / np.maximum(rate, 1.e-12)))
-    return dict(deviance=total, observed=observed, expected=model, unsupported=unsupported)
+        if unsupported:
+            raise ValueError("Held-out count outside predictive support.")
+        total += 2. * np.sum(rate - data + xlogy(data, data / rate))
+    return dict(deviance=total, observed=observed, expected=model,
+                empty_planes=empty, unsupported=unsupported)
 
 
 def main():
@@ -65,7 +76,7 @@ def main():
     rows = []
 
     def evaluate(method, prediction, options, start):
-        result = heldout_deviance(prediction, testing, response, scale, args.fraction, args.first)
+        result = heldout_deviance(prediction, testing, response, scale, args.fraction, args.first, seconds)
         rows.append(dict(name=args.directory.name, seed=args.seed, fraction=args.fraction,
                          scale=scale, flux_degree="+".join(map(str, args.degree)), first_bin=args.first,
                          method=method, **options, **result, seconds=perf_counter()-start))

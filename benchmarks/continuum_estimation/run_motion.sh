@@ -62,8 +62,50 @@ case "$stage" in
             python motion_trials.py "$cache/groups8/$name" "$output/trials" --seeds {3101..3132}
         done
         ;;
+    window)
+        for name in "${fields[@]}"; do
+            python score_motion.py "$cache/groups8/$name" "$output/window" \
+                --weights "$cache/window_weights" --degree 4 6 --window --first 3 --map-degree 2 --strength 30000
+        done
+        python motion_spectrum.py "$detector" "$cache/groups8" "$cache/rates" \
+            "$cache/window_weights" "$output/window" "$output/window_spectra" "${configs[@]}"
+        python motion_controls.py "$recovery" "$detector" "$cache" "$output/window_controls" \
+            --nside 8 --sectors 1 --degrees 4 6 --window --validation
+        ;;
+    window-trials)
+        for name in "${fields[@]}"; do
+            python motion_trials.py "$cache/groups8/$name" "$output/window_trials" \
+                --degree 4 6 --window --seeds {3101..3132}
+        done
+        ;;
+    field)
+        for first in 0 3; do
+            for degree in 0 1; do
+                python sky_field.py "$output" "$output/joint" "${configs[@]}" \
+                    --first "$first" --degree "$degree"
+            done
+        done
+        python motion_field.py "$cache" "$cache/groups8" "$cache/field_weights" "$output/joint" "${fields[@]}"
+        ;;
+    estimate)
+        group="$cache/groups8/Crab"
+        python - "$group" "$cache/Crab_combined.npy" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+group = Path(sys.argv[1])
+total = np.load(group/"background_counts.npy", mmap_mode="r") + np.load(group/"Crab_counts.npy", mmap_mode="r")
+np.save(sys.argv[2], total)
+PY
+        python estimate_detector.py "$cache/Crab_combined.npy" "$group/Crab_model.npy" \
+            "$group/groups.npz" "$cache/estimateCrab" --first 3
+        python check_detector.py "$group" "$cache/estimateCrab" "$cache/frozen_weights/Crab_1.npy" "$output/review"
+        ;;
+    review)
+        python summarize_motion.py "$output" "$output/review" --only original maps trials window window-trials
+        ;;
     *)
-        echo "Choose prepare, fit, controls, maps or trials." >&2
+        echo "Choose prepare, fit, controls, maps, trials, window, window-trials, field, estimate or review." >&2
         exit 2
         ;;
 esac

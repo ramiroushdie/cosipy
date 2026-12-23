@@ -26,7 +26,7 @@ def draws(background, source, template, fractions, seed, energy, field, folded=T
             yield name, level, null + signal
 
 
-def trial(background, source, template, seconds, fractions, seed, field, first, degrees, folded):
+def trial(background, source, template, seconds, fractions, seed, field, first, degrees, folded, window=False):
     """Hold only one measured energy in memory while recomputing all margins."""
     live = seconds[None, :, None] / seconds.sum()
     sizes = (np.asarray(degrees) + 1)**2
@@ -36,7 +36,7 @@ def trial(background, source, template, seconds, fractions, seed, field, first, 
         signal = template[:, e].transpose(1, 0, 2).astype(float)
         streams = draws(background[:, e], source[:, e], template[:, e], fractions, seed, e, field, folded)
         for method, level, observed in streams:
-            block, weights = plane_scores(observed.transpose(1, 0, 2).astype(float), signal, live, basis, sizes)
+            block, weights = plane_scores(observed.transpose(1, 0, 2).astype(float), signal, live, basis, sizes, window=window)
             coefficients.setdefault((method, level), []).append(block)
             del weights
     results = {}
@@ -55,6 +55,7 @@ def main():
     parser.add_argument("--degree", type=int, nargs="+", default=[6, 8])
     parser.add_argument("--first", type=int, default=3)
     parser.add_argument("--events-only", action="store_true")
+    parser.add_argument("--window", action="store_true")
     args = parser.parse_args()
     if len(set(args.seeds)) != len(args.seeds) or min(args.seeds) < 0:
         parser.error("Expected distinct nonnegative seeds.")
@@ -67,14 +68,14 @@ def main():
     for seed in args.seeds:
         start = perf_counter()
         results = trial(background, source, template, metadata["seconds"], levels(name)[1:],
-                        seed, field, args.first, args.degree, not args.events_only)
+                        seed, field, args.first, args.degree, not args.events_only, args.window)
         elapsed = perf_counter()-start
         null = results["null", 0.]["scale"]
         rows = []
         for (method, level), result in results.items():
             scale = result["scale"]
             rows.append(dict(name=name, seed=seed, method=method, injected=level,
-                             degree="+".join(map(str, args.degree)), first_bin=args.first,
+                             degree=("-" if args.window else "+").join(map(str, args.degree)), first_bin=args.first,
                              scale=scale, noise=result["noise"], bias=scale-level,
                              gain=(scale-null)/level if level else None,
                              flux=float(metadata["flux"])*scale, seconds_per_seed=elapsed))

@@ -47,14 +47,14 @@ def test_thinning_prediction_uses_training_only():
     fit = motion_score(train, response, seconds, degree=[1, 2])
     amplitude = fit["scale"]
     maps = list(background_planes(train, response, seconds, amplitude, degree=1))
-    result = heldout_deviance(maps, test, response, amplitude, .8, 0)
+    result = heldout_deviance(maps, test, response, amplitude, .8, 0, seconds)
     assert result["observed"] == test.sum()
     assert result["expected"] == pytest.approx(train.sum()/4)
     assert result["deviance"] > 0.
     test[:] = 99999
     other = list(background_planes(train, response, seconds, amplitude, degree=1))
     np.testing.assert_array_equal(other, maps)
-    assert result["deviance"] != heldout_deviance(maps, test, response, amplitude, .8, 0)["deviance"]
+    assert result["deviance"] != heldout_deviance(maps, test, response, amplitude, .8, 0, seconds)["deviance"]
 
 
 def test_neighbors_never_wrap_or_include_the_plane():
@@ -151,3 +151,15 @@ def test_projected_response_matches_explicit_folding():
     matrix = fold_weights(Response(), [(exposure, weights)])[0]
     explicit = np.einsum("ga,gepi,ajepi->ej", exposure, weights, response)
     np.testing.assert_allclose(matrix, explicit)
+
+
+def test_empty_training_plane_uses_exposure_prior_on_both_maps():
+    seconds = np.array([15., 30.])
+    test = np.zeros((2, 1, 2, 12))
+    test[0, 0, 1, 3] = 1
+    maps = np.zeros((1, 2, 2, 12))
+    result = heldout_deviance(maps, test, np.zeros_like(test), 0., .8, 0, seconds)
+    assert result["empty_planes"] == 2
+    assert result["unsupported"] == 0
+    assert result["expected"] == pytest.approx(.25)
+    assert np.isfinite(result["deviance"])

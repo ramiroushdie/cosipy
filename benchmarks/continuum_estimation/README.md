@@ -353,3 +353,32 @@ done
 - [motion_fit.py](motion_fit.py) takes combined counts and the folded source. [score_motion.py](score_motion.py) makes the comparison and saves the detector projections. [motion_spectrum.py](motion_spectrum.py) checks that evaluating the original spectrum reproduces the projection before freeing the bands.
 - [motion_controls.py](motion_controls.py) compares two grids of positions. [motion_trials.py](motion_trials.py) uses a common Poisson background per seed and field. I inject the saved source map and the folded model separately.
 - [pool_detector.py](pool_detector.py) learns how much to borrow from nearby planes. [validate_motion.py](validate_motion.py) fits on 80% of the events and predicts the rest at the held-out exposure. The map comparison keeps the source measurement fixed.
+
+### Estimate a background from combined counts
+
+I pass [estimate_detector.py](estimate_detector.py) one observed cube, a unit source response and pointing metadata. Both arrays use pointing group, measured energy, scatter angle and detector RING pixel in that order. I pass the same exposure and cuts to both.
+
+```bash
+python estimate_detector.py counts.npy unit_source.npy groups.npz new_estimate --first 3
+```
+
+- `groups.npz` supplies `seconds` per group, measured `energy` edges in keV and `phi` edges in degrees. I use index 3 for this DC4 response. If present, `flux` gives the unit 300–1,000 keV photon flux.
+- I keep the signed fit in `fit.json`. I subtract the positive part to predict a nonnegative `background.npy` on the full detector grid. `diagnostics.npz` includes the mixture weights and score by plane.
+- I ran this on 172,488,505 Crab plus background events. The map had 168,527,791 expected counts. The simulation had 168,648,420 background events. The error projected onto the source was +0.00228 in units of the nominal flux. [I checked the truth after writing the map.](check_detector.py)
+- I split the events 80/20 with seeds 2402–2404. Pooling reduced held-out total-count Poisson deviance in all 15 field and seed pairs. The median drop was 0.507% versus fitting each plane separately. Both predictors used the same source fit and a half-count exposure prior for empty training planes.
+
+### Where the fits break
+
+- I ran 32 paired Poisson draws at each position using seeds 3101–3132. The 544 fits include background alone, source events and source models. They reuse the simulated maps as the Poisson means.
+- At 3% Crab the median was 0.0280. At full brightness I got 1.0057. The ±1.96 counting-noise interval included the input in 28 of 32 full Crab event draws and 19 of 32 model draws. I need separate background realizations to measure coverage.
+- Keeping only degrees 5 and 6 brought the three-band Crab error from +9.07% to +1.44%. It also put 17 of 36 background controls outside ±1.96 times the estimated counting noise, up from three. I kept the original settings.
+- I combined the same five source lists with the background once. [The joint sky fit](sky_field.py) and [the coupled detector estimates](motion_field.py) both struggled. The detector response correction pushed Cygnus X-3 from 0.963 to 2.737. I kept that failure as a control for source confusion.
+
+After the earlier stages I run these checks with the same arguments. The `estimate` stage needs a new `estimateCrab` directory. The review checks for every seed and source before writing its tables.
+
+```bash
+for stage in estimate window window-trials field review
+do
+  bash run_motion.sh "$stage" "$out" "$nf" "$library" "$cache" results/transfer
+done
+```

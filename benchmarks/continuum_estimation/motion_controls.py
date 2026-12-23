@@ -36,9 +36,12 @@ def main():
     parser.add_argument("--nside", type=int, default=2)
     parser.add_argument("--sectors", type=int, default=8)
     parser.add_argument("--validation", action="store_true")
+    parser.add_argument("--window", action="store_true")
     parser.add_argument("--combined", action="store_true",
                         help="Average the specified degrees and start at measured bin 3.")
     args = parser.parse_args()
+    if args.window:
+        args.combined = True
     if not 0 <= args.first < args.step:
         parser.error("Expected 0 <= first < step.")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -62,11 +65,11 @@ def main():
         for degree in ([args.degrees] if args.combined else args.degrees):
             begin = perf_counter()
             fit = motion_score(counts, template, seconds, degree=degree,
-                               start=3 if args.combined else 0)
+                               start=3 if args.combined else 0, window=args.window)
             duration = perf_counter() - begin
             for low in ((3,) if args.combined else (0, 3)):
                 score, info, var = fit["terms"][low:].sum(axis=(0, 1))
-                label = "+".join(map(str, np.atleast_1d(degree)))
+                label = ("-" if args.window else "+").join(map(str, np.atleast_1d(degree)))
                 rows.append(dict(longitude=lon, latitude=lat, degree=label, first_bin=low,
                                  nside=args.nside, sectors=args.sectors,
                                  low_keV=point["energy"][low], scale=score/info, flux=unit*score/info,
