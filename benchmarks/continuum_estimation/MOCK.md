@@ -43,7 +43,8 @@ I kept the original reference because the alternatives increased the RMS flux at
 | `verify` | Compare paired [deviance differences](mock_precision.py) and apply [frozen training weights](mock_unseen.py) to the held-out events. |
 | `control`, `allocation` | Check times when the two bright neighbors have zero modeled visibility. Test zero, one and three [updates to the background fractions](allocate_background.py). |
 | `scatter` | Retain scatter angles in the X-3 score, check the full covariance and test [uncertainty in the bright-source contributions](response_variance.py). |
-| `review` | Check [source fits and map comparisons](summarize_mock.py), vary the [neighbor spectra](neighbor_spectra.py), test [smooth response corrections](response_sensitivity.py) and rebuild three figures. |
+| `angles` | Trace the [bright-source response difference](scatter_audit.py) by energy and scatter angle, then [drop one sector at a time](scatter_cuts.py) from the X-3 measurement. |
+| `review` | Check [source fits and map comparisons](summarize_mock.py), vary the [neighbor spectra](neighbor_spectra.py), test [smooth response corrections](response_sensitivity.py) and rebuild three figures and a one-page summary. |
 
 ## How I rerun it
 
@@ -56,11 +57,13 @@ I use the [DC4 products](https://github.com/cositools/cosi-data-challenges/blob/
 
 ```bash
 for stage in weeks baseline neighbor maps audit catalog variable attribute variable-maps \
-             split split-variable verify control allocation scatter review
+             split split-variable verify control allocation scatter angles review
 do
   bash run_mock.sh "$stage" "$cache" "$out" || exit 1
 done
 python plot_mock.py "$out/variable" "$out/variable/figures"
+python plot_mock_brief.py "$out/variable" "$out/variable/figures"
+python plot_scatter.py "$out/scatter" "$out/scatter/figures"
 ```
 
 - `variable/review/estimates.csv` keeps the exposure fraction, source count and fit type. `integrated` sums the scores over energy. `fixed` uses their measured-energy dependence. `free` lets the three Crab bands vary.
@@ -73,3 +76,10 @@ python plot_mock.py "$out/variable" "$out/variable/figures"
 - I reused the training scales and repeated the same splits. I checked the unmodified prediction against each saved deviance. The largest sum of absolute differences in a direction distribution fell from 0.00228 to less than 10⁻¹² in two updates.
 - The balanced map improved held-out prediction in 7 of 24 controlled comparisons and none of the three full mock fits. The median change in deviance was about 0.00003% in both groups. I kept the original model.
 - Run `bash run_mock.sh balance "$cache" "$out"` after the graph and mock comparisons. [The review](check_balance.py) checks all 27 pairs and 11 full-resolution projections. I use the original signed weights throughout.
+
+## Which angles mattered for X-3?
+
+- I held the joint weights fixed and divided the difference between simulated and expected contributions by measured energy and scatter angle. I report the change in multiples of the nominal X-3 flux.
+- In the X-3 measurement, the X-1 mismatch contributed −3.97. Its own measurement offset that by +0.80 and the other eight together by +0.11. The net contribution was −3.05.
+- For both X-1 and MAXI the strongest negative contribution came from 30–60° in the first three fitted energy bins, 206.9–428.1 keV.
+- I tested all six 30° sectors. Omitting 30–60° in those three bins changed the six-sector estimate from −3.85 ± 0.43 to −3.47 ± 0.54. I kept the original selection. Every single-sector removal still gave a negative estimate.

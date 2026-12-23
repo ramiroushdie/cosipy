@@ -170,11 +170,19 @@ case "$stage" in
         python scatter_fit.py "$ten" "$joint" "$scatter" --evaluate
         python response_variance.py "$ten" "$joint" "$scatter"
         ;;
+    angles)
+        for name in cygX1_hard MAXIJ1820; do
+            python scatter_audit.py "$variable/full" "$ten" "$cyg" "$scatter" --source "$name"
+        done
+        python scatter_cuts.py "$ten" "$joint" "$scatter"
+        python plot_scatter.py "$scatter" "$scatter/figures"
+        ;;
     review)
         python summarize_mock.py "$initial" "$nine" "$ten" "$split" "$joint" "$ten/review"
         python response_sensitivity.py "$variable/full" "$ten" "$joint" "$ten/review"
         python neighbor_spectra.py "$ten" "$joint" "$ten/review"
         python plot_mock.py "$ten" "$ten/figures"
+        python plot_mock_brief.py "$ten" "$ten/figures"
         ;;
     *)
         echo "See MOCK.md for the stages and their inputs." >&2

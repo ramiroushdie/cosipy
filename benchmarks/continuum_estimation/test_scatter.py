@@ -59,3 +59,24 @@ def test_angle_fit_recovers_a_source_with_incorrect_cross_response(mode):
     cov = np.tile(np.eye(15), (len(score), 1, 1))
     result = operator(score, design, cov)
     np.testing.assert_allclose(np.einsum("iet,et->i", result, score), actual, atol=1.e-10)
+
+
+def test_signed_contributions_and_sector_selection():
+    from scatter_audit import contributions
+    from scatter_cuts import selection
+
+    expected = np.array([[1., 3.], [4., 1.]])
+    observed = np.array([[.5, 3.], [2., 4.]])
+    effect = contributions(expected, observed, np.array([3., -2.]))
+    np.testing.assert_array_equal(effect, [[-1.5, 0.], [4., -6.]])
+    with pytest.raises(ValueError):
+        contributions(expected, observed, np.ones(3))
+    full = selection(19, -1, 3, 6)
+    np.testing.assert_array_equal(full.sum(axis=2), 1.)
+    for n in range(6):
+        mask = selection(19, n, 3, 6)
+        missing = np.zeros((19, 30))
+        missing[3:6, 5*n:5*n+5] = 1.
+        np.testing.assert_array_equal((full-mask).sum(axis=2), missing)
+    with pytest.raises(ValueError):
+        selection(19, 6, 3, 6)
