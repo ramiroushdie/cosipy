@@ -69,7 +69,15 @@ def compare(background, source, template, flux, degree, seed, levels):
     mask = response_mask(template, 0.6)
     for level, observed in draws:
         start = perf_counter()
-        fit = fit_joint(observed, template, rank=8, sky_degree=degree, maxiter=2000)
+        limit = 2000
+        try:
+            fit = fit_joint(observed, template, rank=8, sky_degree=degree, maxiter=limit)
+        except RuntimeError as error:
+            if "ITERATIONS REACHED LIMIT" not in str(error):
+                raise
+            limit = 6000
+            print("Retrying the same fit with", limit, "iterations.", flush=True)
+            fit = fit_joint(observed, template, rank=8, sky_degree=degree, maxiter=limit)
         elapsed = perf_counter() - start
         rate = fit["scale"]
         model = fit["background"]
@@ -88,7 +96,7 @@ def compare(background, source, template, flux, degree, seed, levels):
                    background_error=projection, count_residual=residual,
                    predicted_error=predicted, containment=0.6, masked_cells=mask.sum(),
                    masked_bias=model[mask].sum()/background[mask].sum()-1,
-                   iterations=fit["iterations"], seconds=elapsed)
+                   iterations=fit["iterations"], max_iterations=limit, seconds=elapsed)
 
 
 def main():
@@ -99,16 +107,21 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--degree", type=int, choices=[0, 1], default=0)
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--first", type=int, default=0, help="First measured energy bin")
     args = parser.parse_args()
     name = args.config.stem
     mean, source, template, flux = load_field(args.config, args.live, args.folds)
+    if not 0 <= args.first < len(mean):
+        parser.error("First measured energy bin outside the response.")
+    if args.first:
+        mean, source, template = (a[args.first:] for a in (mean, source, template))
     args.output.mkdir(parents=True, exist_ok=True)
     levels = (0., 0.03, 1.) if name == "Crab" else (0., 1.)
     tag = "original" if args.seed is None else str(args.seed)
     path = args.output / f"sky_{name}_{args.degree}_{tag}.csv"
     rows = []
     for values in compare(mean, source, template, flux, args.degree, args.seed, levels):
-        rows.append(dict(name=name, counts=source.sum(), predicted=template.sum(), **values))
+        rows.append(dict(name=name, first_bin=args.first, counts=source.sum(), predicted=template.sum(), **values))
         write_rows(path, rows)
         print(name, values["injected"], values["target"], values["recovered"], flush=True)
 

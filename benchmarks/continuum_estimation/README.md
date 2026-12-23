@@ -315,3 +315,41 @@ bash run_transfer.sh "$out" results/calibration results/stress "$events" "$libra
 
 - [run_transfer.sh](run_transfer.sh) writes one CSV per source, seed and sky fit. I use the original maps and seeds 2101–2105. At 3% Crab the original map is a scaled expectation. The seeded runs draw integer counts.
 - [prepare_local_response.py](prepare_local_response.py) checks each integrated exposure against the COSIPY dwell map with Earth occultation. [detector_groups.py](detector_groups.py) combines the same live intervals for the observed counts and response. I keep occulted intervals as background controls.
+
+### Can I separate a moving source from the detector background?
+
+- I grouped the live events by the apparent source direction in the detector at NSIDE 8. I used measured bins 3–18, starting at 206.914 keV. I still quote the integrated 300–1,000 keV photon flux.
+- In each energy and scatter-angle plane I removed the average detector pattern at the observed pointing rates. I allowed smooth changes in that pattern at each pointing. I applied the same projection to the source response.
+- I averaged the signed amplitudes for spherical harmonics through degrees 6 and 8. I combined the cell weights before computing counting noise. These fits share events.
+- I chose the settings on the Crab, Centaurus A, Cygnus X-3 and 36 background-only positions. I kept two NGC positions for a transfer test. They share the DC4 background.
+
+Each entry is a multiple of that source’s nominal flux. I fit a single amplitude on the original maps. A negative null tells me the direction of the offset.
+
+| Field | Sky, rank 8 | Sky with dipole | Detector | Detector null |
+| --- | ---: | ---: | ---: | ---: |
+| Crab | 1.029 | 1.053 | 1.019 | −0.002 |
+| 3% Crab | 0.012 | 0.035 | 0.029 | −0.002 |
+| Centaurus A | 1.428 | 1.208 | 0.931 | −0.081 |
+| Cygnus X-3 | 0.814 | 1.001 | 0.933 | 0.000 |
+| NGC 4151 | 1.550 | 0.488 | 1.312 | 0.417 |
+| NGC 1068 | 2.091 | 1.077 | 0.686 | −0.233 |
+
+- The fitted amplitudes rose by 0.895 and 0.920 when I added the two NGC sources. I kept the offsets in the reported flux.
+- I also repeated both sky fits with the same measured energy cut. The dipole gave 1.304 for NGC 4151 and 1.236 for NGC 1068. The original sky columns above include the full measured range.
+- I folded the detector weights through all 19 true-energy bins. When I freed the amplitudes below 300 keV, in 300–1,000 keV and above 1,000 keV, the Crab middle band was 9.07% high. The fixed shape hid part of the error.
+- On a second grid of 36 background-only positions, three exceeded 1.96 times the estimated counting noise. All three were on the Galactic plane. I use the noise estimate as a diagnostic.
+
+### Rerun the motion checks
+
+Use the same folders as [the sky comparison](#what-happens-at-another-source-position). Set `nf` to the sampled response file. Each stage writes separate files. Start with `prepare` and `fit`.
+
+```bash
+for stage in prepare fit controls maps trials
+do
+  bash run_motion.sh "$stage" "$out" "$nf" "$library" "$cache" results/transfer
+done
+```
+
+- [motion_fit.py](motion_fit.py) takes combined counts and the folded source. [score_motion.py](score_motion.py) makes the comparison and saves the detector projections. [motion_spectrum.py](motion_spectrum.py) checks that evaluating the original spectrum reproduces the projection before freeing the bands.
+- [motion_controls.py](motion_controls.py) compares two grids of positions. [motion_trials.py](motion_trials.py) uses a common Poisson background per seed and field. I inject the saved source map and the folded model separately.
+- [pool_detector.py](pool_detector.py) learns how much to borrow from nearby planes. [validate_motion.py](validate_motion.py) fits on 80% of the events and predicts the rest at the held-out exposure. The map comparison keeps the source measurement fixed.
