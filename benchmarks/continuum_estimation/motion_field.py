@@ -7,6 +7,7 @@ from time import perf_counter
 import numpy as np
 
 from detector_groups import group_counts, grouped_exposure
+from harmonic_pointing import harmonic_exposure, projected_terms
 from motion_fit import motion_score
 from prepare_recovery import write_rows
 from score_motion import load_grouped
@@ -63,13 +64,20 @@ def shared_covariance(event_sets, group_maps, weights, chunk=250_000):
 
 def project_source(weights, exposure, rates):
     """Fold another source in the target's groups, one measured energy at a time."""
-    total = 0.
-    matrix = exposure.astype(np.float32)
-    for e in range(weights.shape[1]):
-        rate = rates[:, e].reshape(len(rates), -1)
-        predicted = (matrix @ rate).reshape(weights[:, e].shape)
-        total += np.einsum("gpi,gpi->", weights[:, e], predicted, dtype=float)
-    return float(total)
+    return float(projected_terms(weights, exposure, rates).sum())
+
+
+def measured_response(event_sets, groups, weights):
+    """Audit the cross-response matrix with source labels only after fitting."""
+    response = np.zeros((len(weights), len(weights)))
+    for j, events in enumerate(event_sets):
+        time, cell = events.T
+        for i, (row, weight) in enumerate(zip(groups, weights)):
+            index = row[time]
+            if (index < 0).any():
+                raise ValueError("Source events outside the live intervals.")
+            response[i, j] = weight.reshape(len(weight), -1)[index, cell].sum(dtype=float)
+    return response
 
 
 def event_file(cache, name):
@@ -93,7 +101,7 @@ def field_data(cache, directory, names):
     return info, counts, template
 
 
-def fit_field(cache, group_dir, storage, output, names):
+def fit_field(cache, group_dir, storage, output, names, compare_pointing=False):
     """Use a response matrix because each source contributes to all of the scores."""
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError("Provide at least two distinct sources.")
@@ -109,7 +117,9 @@ def fit_field(cache, group_dir, storage, output, names):
             expected_total = int(data.sum())
         if data.sum() != expected_total:
             raise ValueError("Combined event totals differ between pointing partitions.")
-        fit = motion_score(data, template, info["seconds"], start=3, degree=(6, 8), return_weights=True)
+        fit = motion_score(data, template, info["seconds"], start=3,
+                           degree=(6, 12) if compare_pointing else (6, 8),
+                           window=compare_pointing, return_weights=True)
         result.append(dict(name=name, alone=fit["scale"], noise=fit["noise"], unit=float(info["flux"])))
         groups.append(info["groups"])
         np.save(storage / f"{name}.npy", fit["weights"].astype(np.float32))
@@ -117,12 +127,16 @@ def fit_field(cache, group_dir, storage, output, names):
         del fit, data, template
     weights = [np.load(storage / f"{name}.npy", mmap_mode="r") for name in names]
     response = np.zeros((len(names), len(names)))
+    corrected = np.zeros_like(response)
     for j, name in enumerate(names):
         path = np.load(cache / "rates" / f"{name}_path.npz")
         rates = np.load(cache / "rates" / f"{name}.npy", mmap_mode="r")
         for i in range(len(names)):
             exposure = grouped_exposure(groups[i], path, len(rates))
             response[i, j] = project_source(weights[i], exposure, rates)
+            if compare_pointing:
+                integrated = harmonic_exposure(groups[i], path, len(rates), 12)
+                corrected[i, j] = project_source(weights[i], integrated, rates)
         print(name, "response", response[:, j], flush=True)
         del rates
     np.testing.assert_allclose(np.diag(response), 1., atol=2.e-6)
@@ -132,14 +146,31 @@ def fit_field(cache, group_dir, storage, output, names):
         raise ValueError("Shared covariance does not include the same live counts.")
     np.testing.assert_allclose(np.sqrt(np.diag(covariance)), [r["noise"] for r in result], rtol=1.e-6)
     raw = np.array([r["alone"] for r in result])
-    fit, cov, condition = unmix(raw, response, covariance)
+    comparisons = [("limited" if compare_pointing else "frozen", response)]
+    if compare_pointing:
+        comparisons.append(("pointing", corrected))
+    fits = [(label, matrix, *unmix(raw, matrix, covariance)) for label, matrix in comparisons]
     seconds = perf_counter()-start
-    for row, scale, variance in zip(result, fit, cov.diagonal()):
-        row.update(joint=scale, joint_noise=np.sqrt(variance), flux=row["unit"]*scale,
-                   condition=condition, events=used, field_seconds=seconds)
-    write_rows(output / "joint_field.csv", result)
-    np.savez(output / "joint_field.npz", names=names, response=response,
-             score_covariance=covariance, joint_covariance=cov)
+    # This check does not affect any score, response, amplitude or covariance.
+    simulated = measured_response((event_file(cache, name) for name in names), groups, weights)
+    diagnostics = []
+    for label, matrix, fit, cov, condition in fits:
+        if (matrix.diagonal() <= 0.).any():
+            raise ValueError("A target has nonpositive response.")
+        rows = []
+        for i, (row, scale, variance) in enumerate(zip(result, fit, cov.diagonal())):
+            rows.append(dict(**row, joint=scale, joint_noise=np.sqrt(variance), flux=row["unit"]*scale,
+                             condition=condition, events=used, field_seconds=seconds))
+            for j, name in enumerate(names):
+                diagnostics.append(dict(method=label, target=row["name"], component=name,
+                                        predicted=matrix[i, j], measured=simulated[i, j],
+                                        normalized_error=(matrix[i, j]-simulated[i, j])/matrix[i, i]))
+        prefix = f"{label}_" if compare_pointing else ""
+        write_rows(output / f"{prefix}joint_field.csv", rows)
+        np.savez(output / f"{prefix}joint_field.npz", names=names, response=matrix,
+                 score_covariance=covariance, joint_covariance=cov)
+        print(label, "condition", condition, "amplitudes", fit, flush=True)
+    write_rows(output / "cross_response.csv", diagnostics)
 
 
 def main():
@@ -149,8 +180,9 @@ def main():
     parser.add_argument("storage", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("sources", nargs="+")
+    parser.add_argument("--compare-pointing", action="store_true")
     args = parser.parse_args()
-    fit_field(args.cache, args.group_dir, args.storage, args.output, args.sources)
+    fit_field(args.cache, args.group_dir, args.storage, args.output, args.sources, args.compare_pointing)
 
 
 if __name__ == "__main__":

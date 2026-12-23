@@ -395,3 +395,32 @@ python plot_motion.py results/transfer/review results/transfer/figures
 - `spectrum_and_controls` shows the Crab bands and the same 36 positions with no point source.
 - `background_residuals` compares the count error with the part of that error that resembles the source.
 - `map_prediction` compares the two maps using the same held-out counts.
+
+### What changes when I integrate the pointing?
+
+- I kept the average of the degree 6 and 8 fits as the reference. I tested just degrees 7–12, then added a degree 12 expansion of the incident response along the actual source path. I chose these settings on the first five fields.
+- [harmonic_pointing.py](harmonic_pointing.py) integrates spherical harmonics over the visible time. I use its signed coefficients only to project a response onto a linear score. The maps use nonnegative exposure.
+- [pointing_spectrum.py](pointing_spectrum.py) folds three true-energy bands separately. [motion_field.py](motion_field.py) measures how much each source contributes to each score and carries the counting covariance through the joint fit.
+- I added 4C +71.07 and the two time windows of 3C 454.3 from the DC4 source library. [I kept intervals inside a single state](split_continuum_states.py) and dropped seven transition events. The response is unpolarized. The library specifies polarization for 4C +71.07 and the high state of 3C 454.3.
+
+| Fit | Five sources, mean absolute flux error | Crab and 4C, mean absolute flux error | 4C alone, middle band error | RMS flux on 36 new controls¹ |
+| --- | ---: | ---: | ---: | ---: |
+| Reference | 77.5% | 29.0% | +15.1% | 1.06 |
+| Degrees 7–12 | 8.1% | 6.7% | +11.6% | 1.65 |
+| Degrees 7–12 with pointing integral | 9.3% | 11.4% | +2.4% | 1.52 |
+
+¹ In units of 10⁻⁴ photons cm⁻² s⁻¹, for a Crab spectrum from 300 to 1,000 keV. Each mixture uses one scale per source. The middle band is free in the single-source spectrum. Its counting noise is about 30% of the nominal flux.
+
+- I kept the reference. Both alternatives increased the false flux on the new grid. The number of positions outside ±1.96 times the counting noise went from 8 to 9.
+- I repeated the map check with the added fields. Pooling lowered held-out deviance for all 24 combinations of eight source scenarios and three seeds. The median drop was 0.52%. The splits share one simulated background.
+
+Use the transfer cache from `run_motion.sh`. Put the three additional DC4 source event files in `$events`. Set `$pointing_cache` to a new scratch folder. Keep the source library at the same revision for both runs.
+
+```bash
+for stage in prepare sky fit spectra controls field review
+do
+  bash run_pointing.sh "$stage" "$out" results/stress "$events" "$library" \
+    "$cache" results/transfer "$pointing_cache" results/pointing "$nf"
+done
+python plot_pointing.py results/pointing/review results/pointing/figures
+```
