@@ -69,3 +69,19 @@ def test_paired_injections_share_only_the_background():
         assert np.all(counts[..., 0] > null[..., 0])
     repeated = list(paired_counts(background, source, 104))
     np.testing.assert_array_equal(repeated[-1][1], full)
+
+
+@pytest.mark.parametrize("log_start", [False, True])
+def test_separate_overlapping_templates(log_start):
+    background = (np.linspace(80, 150, 12)[:, None] * np.linspace(0.7, 1.3, 12))[None]
+    primary = 80 * np.eye(12)[None]
+    secondary = 0.65 * primary + 0.35 * primary[..., ::-1]
+    counts = background + 1.2 * primary + 0.35 * secondary
+    pair = np.stack([primary, secondary])
+    fit = fit_joint(counts, pair, 1, penalty=1e-5, log_start=log_start)
+    np.testing.assert_allclose(fit["scale"], [1.2, 0.35], atol=1e-4)
+    np.testing.assert_allclose(fit["background"], background, rtol=1e-4)
+    with pytest.raises(ValueError, match="dependent"):
+        fit_joint(counts, np.stack([primary, primary * 2]), 1)
+    with pytest.raises(ValueError, match="free amplitudes"):
+        fit_joint(counts, pair, 1, fixed_scale=1.)

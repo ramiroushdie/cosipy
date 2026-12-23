@@ -19,10 +19,38 @@ from cosipy.response import (
 from cosipy.spacecraftfile import SpacecraftHistory
 from scipy.integrate import quad
 from scipy.special import xlogy
-from scipy.optimize import minimize
+from scipy.optimize import brentq, minimize
 
 from compare_crab_spectra import FLUX_BAND_KEV
 from crab_benchmark import INPUT_DIR, RESULTS_DIR, verified_inputs
+
+
+def profile_amplitudes(observed, templates):
+    """Solve the two-component Poisson fit by profiling the total count.
+
+    When both amplitudes are interior, the fitted total equals the observed
+    total. The remaining source fraction has a monotone likelihood score.
+    """
+    total = observed.sum()
+    totals = templates.sum(axis=1)
+    if total <= 0 or np.any(totals <= 0):
+        raise ValueError("Each component and the data must have positive totals.")
+    used = observed > 0
+    source, background = templates[:, used] / totals[:, None]
+    difference = source - background
+    counts = observed[used]
+
+    def score(fraction):
+        return np.sum(counts * difference / (fraction * source + (1 - fraction) * background))
+
+    edge = 1e-14
+    if score(edge) <= 0 or score(1 - edge) >= 0:
+        raise RuntimeError("The profiled fit has no interior optimum.")
+    fraction = brentq(score, edge, 1 - edge, xtol=1e-14)
+    amplitudes = total * np.array([fraction, 1 - fraction]) / totals
+    if np.any(amplitudes < 1e-10) or amplitudes[1] > 100:
+        raise RuntimeError("The profiled fit exceeds the allowed amplitude range.")
+    return amplitudes
 
 
 def fit_template_amplitudes(observed, source, background):
@@ -47,7 +75,9 @@ def fit_template_amplitudes(observed, source, background):
                       bounds=[(1e-10, None), (1e-10, 100)],
                       options={"ftol": 1e-13, "gtol": 1e-10})
     if not result.success:
-        raise RuntimeError(f"Tutorial fit failed: {result.message}")
+        # A stalled line search can still have a well-defined interior solution.
+        amplitudes = profile_amplitudes(observed, templates)
+        return amplitudes, -scale * objective(amplitudes)[0]
     return result.x, -scale * result.fun
 
 

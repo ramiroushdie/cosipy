@@ -35,14 +35,23 @@ def power_law(response, edges, flux=1.):
     return fold
 
 
-def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalty=1.0):
+def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalty=1.0,
+              log_start=False):
     """Fit all cells with one level per plane and rank shared log-rate patterns.
+
+    Stack fixed shapes on a leading axis for simultaneous nonnegative
+    amplitudes (e.g. different positions or true-energy bins). Each amplitude
+    multiplies its own response-folded template in the same Poisson fit.
 
     The template is the fixed source at unit scale. For a free index, spectrum
     returns the template and derivative at that index, in the same flux units.
     fixed_scale holds the source fixed while refitting all nuisance parameters.
     """
-    if counts.ndim != 3 or template.shape != counts.shape:
+    multiple = template.ndim == counts.ndim + 1
+    if multiple and (spectrum is not None or fixed_scale is not None):
+        raise ValueError("Multiple templates require free amplitudes and fixed shapes.")
+    templates = template if multiple else template[None, ...]
+    if counts.ndim != 3 or not len(templates) or templates.shape[1:] != counts.shape:
         raise ValueError("Expected matching (Em, Phi, PsiChi) cubes.")
     for values in (counts, template):
         if not np.isfinite(values).all() or np.any(values < 0) or not values.any():
@@ -58,7 +67,11 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
     # All-zero planes still enter the likelihood, including the source term.
     level = np.maximum(data.mean(axis=1, keepdims=True), 1e-10)
     noise = np.sqrt(np.maximum(level, 1.))
-    left, singular, right = np.linalg.svd((data - level) / noise, full_matrices=False)
+    initial_map = (data - level) / noise
+    if log_start:
+        # A second, data-only start in the same coordinates as the log-rate model.
+        initial_map = noise * np.log((data + 0.5) / (level + 0.5))
+    left, singular, right = np.linalg.svd(initial_map, full_matrices=False)
     weights = np.sqrt(np.maximum(singular[:rank], 1.))
     rows = data.shape[0]
     split = rows + rows * rank
@@ -66,11 +79,18 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
     initial = np.concatenate([np.zeros(rows), (left[:, :rank] * weights**2).ravel(),
                               (right[:rank] * weights[:, None]**2).ravel()])
     bounds = [(None, None)] * len(initial)
-    signal = template.reshape(data.shape)
-    scale_unit = np.sqrt(np.sum(signal**2 / noise**2))
+    signals = templates.reshape(len(templates), *data.shape)
+    scale_units = np.sqrt(np.sum((signals / noise)**2, axis=(1, 2)))
+    if np.any(scale_units == 0):
+        raise ValueError("Every template must have positive support.")
+    scale_unit = scale_units[0]
+    if multiple:
+        design = signals.reshape(len(signals), -1)
+        if np.linalg.matrix_rank(design @ design.T) < len(design):
+            raise ValueError("Linearly dependent templates cannot be separated.")
     if fixed_scale is None:
-        initial = np.append(initial, 0.)
-        bounds.append((0., None))
+        initial = np.append(initial, np.zeros(len(signals)))
+        bounds.extend([(0., None)] * len(signals))
     if spectrum is not None:
         initial = np.append(initial, 2.2 * scale_unit)
         bounds.append(tuple(x * scale_unit for x in FIT_BOUNDS[1]))
@@ -82,15 +102,20 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
         log_change = (offset + coefficients @ patterns) / noise
         background = level * np.exp(log_change.clip(-30, 30))
         scale = fixed_scale
-        if scale is None:
+        source = signals[0]
+        if multiple:
+            scale = parameters[factors_end:] / scale_units
+        elif scale is None:
             scale = parameters[factors_end] / scale_unit
-        source = signal
         index = None
         if spectrum is not None:
             index = parameters[-1] / scale_unit
             folded, derivative = spectrum(index)
             source = folded.reshape(data.shape)
-        expected = background + scale * source
+        if multiple:
+            expected = background + (scale @ design).reshape(data.shape)
+        else:
+            expected = background + scale * source
         gap = poisson_gap(data, expected)
         regularizer = penalty * (np.sum(coefficients**2) + np.sum(patterns**2)) / 2
         if report:
@@ -100,7 +125,9 @@ def fit_joint(counts, template, rank, *, spectrum=None, fixed_scale=None, penalt
         gradient = residual * background / noise
         gradient[np.abs(log_change) >= 30] = 0
         source_gradient = []
-        if fixed_scale is None:
+        if multiple:
+            source_gradient = (design @ residual.ravel()) / scale_units
+        elif fixed_scale is None:
             source_gradient.append(np.sum(residual * source) / scale_unit)
         if spectrum is not None:
             source_gradient.append(scale * np.sum(residual * derivative.reshape(data.shape)) / scale_unit)
