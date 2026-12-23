@@ -453,3 +453,9 @@ do
 done
 python plot_graph.py results/graph/review results/graph/figures
 ```
+
+### Does it work on the full simulated sky?
+
+- I fit all 14 DC4 weeks. The pointing integral brought the Crab’s 300–1,000 keV error from +11.36% to +0.89% with three free bands and ten templates.
+- Adding the MAXI light curve lowered held-out count deviance in all 15 paired map comparisons. Cygnus X-3 still came back negative in all three fixed-shape fits.
+- [Full comparison, source diagnostics and rerun steps](MOCK.md)

@@ -36,7 +36,12 @@ def test_log_table_integrates_across_knots(tmp_path):
     result = integrate_table(spec, [100, 400, 1000])
     np.testing.assert_allclose(result, [5000 + 5000*np.log(2), 5000*np.log(2.5)])
     spec.write_text("IP LOGLOG\nDP 100 100\nDP 1000 0\n")
-    with pytest.raises(ValueError, match="positive"):
+    np.testing.assert_allclose(integrate_table(spec, [100, 1000]), [45000.])
+    # LOGLOG falls back for the entire table, even its positive intervals.
+    spec.write_text("IP LOGLOG\nDP 100 100\nDP 200 25\nDP 1000 0\n")
+    np.testing.assert_allclose(integrate_table(spec, [100, 200, 1000]), [6250., 10000.])
+    spec.write_text("IP LOGLOG\nDP 100 100\nDP 1000 -1\n")
+    with pytest.raises(ValueError, match="Invalid spectrum"):
         integrate_table(spec, [100, 1000])
 
 

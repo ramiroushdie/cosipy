@@ -27,12 +27,15 @@ def integrate_table(path, edges):
             or not np.isfinite(x).all() or not np.isfinite(y).all()
             or (y < 0).any() or not y.any() or edges[0] < x[0] or edges[-1] > x[-1]):
         raise ValueError("Invalid spectrum or requested energy range.")
-    if modes[0] == "LOGLOG" and (x.min() <= 0 or y.min() <= 0):
-        raise ValueError("Log interpolation requires positive energies and intensities.")
+    if x.min() <= 0:
+        raise ValueError("Expected positive photon energies.")
+    # MFunction::Set falls back to linear interpolation on the whole table
+    # if a log ordinate is zero. Both parts of the Cyg X-1 spectrum use this.
+    linear = modes[0] == "LINLIN" or y.min() == 0
     areas = []
     for low, high in zip(edges[:-1], edges[1:]):
         grid = np.r_[low, x[(x > low) & (x < high)], high]
-        if modes[0] == "LINLIN":
+        if linear:
             areas.append(trapezoid(np.interp(grid, x, y), grid))
         else:
             log_values = np.interp(np.log(grid), np.log(x), np.log(y))

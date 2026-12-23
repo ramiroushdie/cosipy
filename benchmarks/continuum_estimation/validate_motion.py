@@ -25,22 +25,30 @@ def thin(counts, fraction, seed):
     return training, counts-training
 
 
-def heldout_deviance(prediction, testing, response, scale, fraction, first, seconds):
-    """Predict held-out total counts at their exposure, including the fixed-shape source."""
-    total = observed = model = unsupported = empty = 0.
+def heldout_rates(prediction, response, scale, fraction, seconds, first=0):
+    """Scale a training fit to test exposure. Spread a half-count over empty planes."""
     seconds = np.asarray(seconds, dtype=float)
-    prior = .5 * (seconds/seconds.sum())[:, None, None] / testing.shape[-1]
+    if (not 0. < fraction < 1. or seconds.shape != (response.shape[0],)
+            or np.any(seconds < 0.) or not np.isfinite(seconds).all() or seconds.sum() <= 0.
+            or not 0 <= first < response.shape[1]):
+        raise ValueError("Invalid exposure or fit range.")
+    prior = .5 * (seconds/seconds.sum())[:, None, None] / response.shape[-1]
     for energy, base in enumerate(prediction):
         if energy < first:
             continue
-        # An empty training plane can still receive a held-out event. Use the
-        # same half-count for both predictors, distributed by live time.
         absent = base.sum(axis=(0, 2), keepdims=True) == 0.
-        empty += int(absent.sum())
         rate = base + max(0., scale) * response[:, energy]
         if absent.any():
             rate += prior * absent
         rate *= (1.-fraction)/fraction
+        yield energy, rate, int(absent.sum())
+
+
+def heldout_deviance(prediction, testing, response, scale, fraction, first, seconds):
+    """Predict held-out total counts at their exposure, including the fixed-shape source."""
+    total = observed = model = unsupported = empty = 0.
+    for energy, rate, missing in heldout_rates(prediction, response, scale, fraction, seconds, first):
+        empty += missing
         data = testing[:, energy]
         unsupported += np.sum((rate == 0.) & (data > 0))
         model += rate.sum()
