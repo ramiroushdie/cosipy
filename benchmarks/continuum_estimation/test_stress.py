@@ -93,18 +93,28 @@ def test_pooling_preserves_constants_and_hidden_targets():
     np.testing.assert_array_equal(original, perturbed)
 
 
-def test_profile_after_stalled_line_search(monkeypatch):
-    from types import SimpleNamespace
-    import compare_tutorial_fits as fits
+def test_profile_handles_empty_cells_and_bounds():
+    from compare_tutorial_fits import fit_template_amplitudes
 
     signal = np.array([100., 30., 0., 20., 0.])
     background = np.array([0., 25., 40., 70., 0.])
     counts = 0.37 * signal + 2.5 * background
-    normal, _ = fits.fit_template_amplitudes(counts, signal, background)
-    monkeypatch.setattr(fits, "minimize", lambda *a, **kw: SimpleNamespace(success=False))
-    scale, likelihood = fits.fit_template_amplitudes(counts, signal, background)
+    scale, likelihood = fit_template_amplitudes(counts, signal, background)
     np.testing.assert_allclose(scale, [0.37, 2.5], atol=1e-10)
-    np.testing.assert_allclose(scale, normal, atol=1e-6)
     assert likelihood == pytest.approx(0., abs=1e-8)
-    with pytest.raises(RuntimeError, match="interior"):
-        fits.fit_template_amplitudes(background, signal, background)
+    zero, _ = fit_template_amplitudes(background, signal, background)
+    np.testing.assert_allclose(zero, [1e-10, 1.], atol=1e-10)
+    limited, _ = fit_template_amplitudes([3, 200], [1, 0], [0, 1])
+    np.testing.assert_allclose(limited, [3., 100.])
+    with pytest.raises(ValueError, match="indistinguishable"):
+        fit_template_amplitudes(counts, signal + background, 2 * (signal + background))
+
+
+@pytest.mark.parametrize("level", [0.003, 0.19, 0.97, 1.3])
+def test_profile_recovers_faint_injection(level):
+    from compare_tutorial_fits import fit_template_amplitudes
+
+    background = np.array([2e7, 4e7, 8e7, 2e7, 8e6])
+    source = np.array([1000., 35000., 58000., 2000., 4000.])
+    fit, _ = fit_template_amplitudes(background + level * source, source, background)
+    np.testing.assert_allclose(fit, [level, 1.], atol=1e-10)

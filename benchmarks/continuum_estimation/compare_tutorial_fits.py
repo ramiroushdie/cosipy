@@ -19,17 +19,17 @@ from cosipy.response import (
 from cosipy.spacecraftfile import SpacecraftHistory
 from scipy.integrate import quad
 from scipy.special import xlogy
-from scipy.optimize import brentq, minimize
+from scipy.optimize import brentq
 
 from compare_crab_spectra import FLUX_BAND_KEV
 from crab_benchmark import INPUT_DIR, RESULTS_DIR, verified_inputs
 
 
 def profile_amplitudes(observed, templates):
-    """Solve the two-component Poisson fit by profiling the total count.
+    """Profile the total count, then solve for the source fraction.
 
-    When both amplitudes are interior, the fitted total equals the observed
-    total. The remaining source fraction has a monotone likelihood score.
+    The source-fraction score is monotone. If the unconstrained optimum
+    violates a tutorial bound, the best solution lies on a box edge.
     """
     total = observed.sum()
     totals = templates.sum(axis=1)
@@ -39,46 +39,61 @@ def profile_amplitudes(observed, templates):
     source, background = templates[:, used] / totals[:, None]
     difference = source - background
     counts = observed[used]
+    if np.allclose(difference, 0., rtol=0., atol=1e-15 * max(source.max(), background.max())):
+        raise ValueError("Source and background fractions are indistinguishable.")
 
     def score(fraction):
-        return np.sum(counts * difference / (fraction * source + (1 - fraction) * background))
+        with np.errstate(divide="ignore"):
+            return np.sum(counts * difference / (fraction * source + (1 - fraction) * background))
 
-    edge = 1e-14
-    if score(edge) <= 0 or score(1 - edge) >= 0:
-        raise RuntimeError("The profiled fit has no interior optimum.")
-    fraction = brentq(score, edge, 1 - edge, xtol=1e-14)
-    amplitudes = total * np.array([fraction, 1 - fraction]) / totals
-    if np.any(amplitudes < 1e-10) or amplitudes[1] > 100:
-        raise RuntimeError("The profiled fit exceeds the allowed amplitude range.")
-    return amplitudes
+    lower = 1e-10
+    if score(0.) > 0 and score(1.) < 0:
+        fraction = brentq(score, 0., 1., xtol=1e-15)
+        amplitudes = total * np.array([fraction, 1 - fraction]) / totals
+        if np.all(amplitudes >= lower) and amplitudes[1] <= 100.:
+            return amplitudes
+
+    def edge(fixed, value):
+        free = 1 - fixed
+        base = value * templates[fixed, used]
+        component = templates[free, used]
+        upper = max(lower, total / totals[free])
+        if free == 1:
+            upper = min(upper, 100.)
+
+        def slope(amplitude):
+            return np.sum(counts * component / (base + amplitude * component)) - totals[free]
+
+        if slope(lower) <= 0:
+            fit = lower
+        elif slope(upper) >= 0:
+            fit = upper
+        else:
+            fit = brentq(slope, lower, upper, xtol=1e-15)
+        return np.array([fit, value] if fixed else [value, fit])
+
+    def gap(amplitudes):
+        model = amplitudes @ templates[:, used]
+        return amplitudes @ totals - total + np.sum(xlogy(counts, counts / model))
+
+    return min((edge(0, lower), edge(1, lower), edge(1, 100.)), key=gap)
 
 
 def fit_template_amplitudes(observed, source, background):
     """Fit the tutorial's two free amplitudes with a centered Poisson statistic."""
+    observed, source, background = (np.asarray(a, dtype=float) for a in (observed, source, background))
+    for values in (observed, source, background):
+        if values.shape != observed.shape or not np.isfinite(values).all() or (values < 0).any():
+            raise ValueError("Expected matching finite, nonnegative counts.")
     supported = (source > 0) | (background > 0)
     if np.any(observed[~supported] > 0):
         raise ValueError(f"{np.count_nonzero(observed[~supported])} observed cells lack model support.")
-    observed = observed[supported]
+    counts = observed[supported]
     templates = np.stack([source[supported], background[supported]])
-    for values in (observed, templates):
-        if not np.isfinite(values).all() or (values < 0).any():
-            raise ValueError("Expected finite, nonnegative counts.")
-    scale = float(observed.sum())
-
-    def objective(amplitudes):
-        expected = amplitudes @ templates
-        log_likelihood_gap = np.sum(expected - observed + xlogy(observed, observed / expected))
-        gradient = templates @ (1 - observed / expected)
-        return log_likelihood_gap / scale, gradient / scale
-
-    result = minimize(objective, [1.0, 1.0], method="L-BFGS-B", jac=True,
-                      bounds=[(1e-10, None), (1e-10, 100)],
-                      options={"ftol": 1e-13, "gtol": 1e-10})
-    if not result.success:
-        # A stalled line search can still have a well-defined interior solution.
-        amplitudes = profile_amplitudes(observed, templates)
-        return amplitudes, -scale * objective(amplitudes)[0]
-    return result.x, -scale * result.fun
+    amplitudes = profile_amplitudes(counts, templates)
+    expected = amplitudes @ templates
+    gap = np.sum(expected - counts + xlogy(counts, counts / expected))
+    return amplitudes, -gap
 
 
 def fold_band(observed, detector_path, orientation, spectral_model):
